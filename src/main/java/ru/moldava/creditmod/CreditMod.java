@@ -16,6 +16,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.world.Heightmap;
 import net.minecraft.util.math.Box;
 import net.minecraft.item.Item;
+import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
@@ -323,6 +324,10 @@ public final class CreditMod implements ModInitializer {
         ItemStack held = player.getMainHandStack();
         if (held.isEmpty()) {
             player.sendMessage(Text.literal("§cВозьми в основную руку предмет, который хочешь занять."), false);
+            return 0;
+        }
+        if (!(held.getItem() instanceof BlockItem)) {
+            player.sendMessage(Text.literal("§cВ этой версии займы доступны только для строительных блоков."), false);
             return 0;
         }
         boolean bank = organization.startsWith("bank_");
