@@ -83,7 +83,6 @@ public final class CollectorManager {
             }
         }
 
-        if (changed) CreditStorage.save(server);
     }
 
     private static void algorithmicTraversal(ZombieEntity zombie, ServerPlayerEntity target, ServerWorld world) {
