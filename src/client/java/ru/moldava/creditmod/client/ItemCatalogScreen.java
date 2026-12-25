@@ -11,6 +11,7 @@ import net.minecraft.text.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public final class ItemCatalogScreen extends Screen {
@@ -20,6 +21,21 @@ public final class ItemCatalogScreen extends Screen {
     private int scrollRow = 0;
     private static final int COLUMNS = 9;
     private static final int CELL = 22;
+    private static final Set<String> CREATIVE_ONLY = Set.of(
+        "minecraft:bedrock", "minecraft:barrier", "minecraft:command_block",
+        "minecraft:chain_command_block", "minecraft:repeating_command_block",
+        "minecraft:command_block_minecart", "minecraft:structure_block",
+        "minecraft:structure_void", "minecraft:jigsaw", "minecraft:light",
+        "minecraft:debug_stick", "minecraft:knowledge_book", "minecraft:spawner",
+        "minecraft:end_portal_frame", "minecraft:end_portal", "minecraft:player_head",
+        "minecraft:player_wall_head", "minecraft:petrified_oak_slab"
+    );
+
+    private static boolean isAvailableInSurvival(Item item) {
+        String id = Registries.ITEM.getId(item).toString();
+        return item != net.minecraft.item.Items.AIR && !CREATIVE_ONLY.contains(id)
+            && !id.endsWith("_spawn_egg");
+    }
 
     public ItemCatalogScreen(Consumer<ItemStack> onSelect) {
         super(Text.literal("Выбор предмета"));
@@ -41,7 +57,7 @@ public final class ItemCatalogScreen extends Screen {
         String query = searchField == null ? "" : searchField.getText().toLowerCase(Locale.ROOT).trim();
         List<Item> result = new ArrayList<>();
         for (Item item : Registries.ITEM) {
-            if (item == net.minecraft.item.Items.AIR) continue;
+            if (!isAvailableInSurvival(item)) continue;
             String name = item.getName().getString().toLowerCase(Locale.ROOT);
             String id = Registries.ITEM.getId(item).toString().toLowerCase(Locale.ROOT);
             if (query.isEmpty() || name.contains(query) || id.contains(query)) result.add(item);
@@ -51,7 +67,11 @@ public final class ItemCatalogScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderBackground(context, mouseX, mouseY, delta);
+        // Opaque menu backdrop: avoid the vanilla world-blur shader behind this catalogue.
+        context.fill(0, 0, width, height, 0xF010141B);
+        int panelLeft = width / 2 - (COLUMNS * CELL) / 2 - 8;
+        context.fill(panelLeft, 4, width / 2 + (COLUMNS * CELL) / 2 + 8, height - 4, 0xFF202833);
+        context.fill(panelLeft, 4, width / 2 + (COLUMNS * CELL) / 2 + 8, 6, 0xFF60758A);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 12, 0xFFFFFF);
         int left = width / 2 - (COLUMNS * CELL) / 2;
         int top = 64;
@@ -67,9 +87,25 @@ public final class ItemCatalogScreen extends Screen {
             context.drawItem(new ItemStack(filtered.get(index)), x + 2, y + 2);
         }
         context.drawCenteredTextWithShadow(textRenderer,
-            Text.literal("Найдено предметов: " + filtered.size() + " • Колесо мыши — прокрутка"),
-            width / 2, height - 24, 0xAAAAAA);
+            Text.literal("Найдено: " + filtered.size() + " • Наведи для названия • Колесо — прокрутка"),
+            width / 2, height - 24, 0xE0E7EF);
+        int hoveredIndex = hoveredItemIndex(mouseX, mouseY, top, rows);
+        if (hoveredIndex >= 0 && hoveredIndex < filtered.size()) {
+            context.drawItemTooltip(textRenderer, new ItemStack(filtered.get(hoveredIndex)), mouseX, mouseY);
+        }
         super.render(context, mouseX, mouseY, delta);
+    }
+
+    private int hoveredItemIndex(int mouseX, int mouseY, int top, int rows) {
+        int left = width / 2 - (COLUMNS * CELL) / 2;
+        int start = scrollRow * COLUMNS;
+        int visible = Math.min(rows * COLUMNS, filtered.size() - start);
+        for (int local = 0; local < visible; local++) {
+            int x = left + (local % COLUMNS) * CELL;
+            int y = top + (local / COLUMNS) * CELL;
+            if (mouseX >= x && mouseX < x + 20 && mouseY >= y && mouseY < y + 20) return start + local;
+        }
+        return -1;
     }
 
     @Override
