@@ -90,13 +90,16 @@ public final class CollectorManager {
         // Stages III-V can clear a narrow, destructible obstruction. Protected blocks,
         // block entities, and very hard blocks are never touched.
         BlockState obstacle = world.getBlockState(front);
-        if (!obstacle.isAir() && stage >= 3 && world.getBlockEntity(front) == null
+        int broken = brokenBlocks(zombie);
+        int breakLimit = stage == 3 ? 8 : stage == 4 ? 16 : 24;
+        if (!obstacle.isAir() && broken < breakLimit && stage >= 3
+            && world.getBlockEntity(front) == null
             && obstacle.getHardness(world, front) >= 0.0F
             && obstacle.getHardness(world, front) <= (stage == 3 ? 1.5F : 4.0F)
             && !obstacle.isOf(Blocks.BEDROCK) && !obstacle.isOf(Blocks.OBSIDIAN)
             && !obstacle.isOf(Blocks.REINFORCED_DEEPSLATE)
             && !obstacle.isOf(Blocks.BARRIER) && !obstacle.isOf(Blocks.END_PORTAL_FRAME)) {
-            world.breakBlock(front, false, zombie);
+            if (world.breakBlock(front, false, zombie)) setBrokenBlocks(zombie, broken + 1);
             return;
         }
 
@@ -120,6 +123,23 @@ public final class CollectorManager {
                 if (stage >= 5) zombie.getJumpControl().setActive();
             }
         }
+    }
+
+    private static int brokenBlocks(ZombieEntity zombie) {
+        for (String tag : zombie.getCommandTags()) {
+            if (tag.startsWith("creditmod_collector_broken_")) {
+                try { return Integer.parseInt(tag.substring("creditmod_collector_broken_".length())); }
+                catch (NumberFormatException ignored) { return 0; }
+            }
+        }
+        return 0;
+    }
+
+    private static void setBrokenBlocks(ZombieEntity zombie, int count) {
+        for (String tag : zombie.getCommandTags().toArray(String[]::new)) {
+            if (tag.startsWith("creditmod_collector_broken_")) zombie.removeCommandTag(tag);
+        }
+        zombie.addCommandTag("creditmod_collector_broken_" + count);
     }
 
     private static int placedBlocks(ZombieEntity zombie) {
