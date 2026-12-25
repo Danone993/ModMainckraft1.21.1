@@ -27,7 +27,13 @@ public final class CreditModClient implements ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(CreditNetworking.OpenCreditPayload.ID, (payload, context) -> {
             MinecraftClient client = MinecraftClient.getInstance();
-            client.execute(() -> client.setScreen(new NpcCreditScreen(payload.organization(), payload.bank())));
+            client.execute(() -> {
+                // A delayed NPC packet must never replace a vanilla GUI
+                // (command block, sign editor, inventory, chat, etc.).
+                if (client.player != null && client.currentScreen == null) {
+                    client.setScreen(new NpcCreditScreen(payload.organization(), payload.bank()));
+                }
+            });
         });
 
         openDebtsKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
