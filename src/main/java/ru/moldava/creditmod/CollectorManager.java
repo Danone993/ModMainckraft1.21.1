@@ -87,6 +87,14 @@ public final class CollectorManager {
         BlockPos feet = front.down();
         if (world.isOutOfHeightLimit(feet) || !world.isChunkLoaded(feet)) return;
 
+        // The highest rank actively jumps when the target is elevated or a step is ahead.
+        // This supplements vanilla navigation; it does not teleport or bypass solid blocks.
+        if (stage >= 5 && (target.getY() > zombie.getY() + 0.6
+            || !world.getBlockState(front).isAir()
+            || !world.getBlockState(head).isAir())) {
+            zombie.getJumpControl().setActive();
+        }
+
         // Stages III-V can clear a narrow, destructible obstruction. Protected blocks,
         // block entities, and very hard blocks are never touched.
         BlockState obstacle = world.getBlockState(front);
