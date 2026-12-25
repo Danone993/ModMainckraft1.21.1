@@ -269,15 +269,7 @@ public final class WorkManager {
                 }
             }
         }
-        if (target != null) {
-            BlockState targetState = target.getDefaultState();
-            for (int x : new int[]{-8, -4, 0, 4, 8}) {
-                for (int y = 0; y < 3; y++) {
-                    world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1 + y, cz - 12),
-                        targetState, Block.NOTIFY_ALL);
-                }
-            }
-        }
+        refillTargetBlocks(world, session);
         // Interior lighting and a clear spawn pad.
         for (int x : new int[]{-12, 12}) {
             for (int z : new int[]{-12, 12}) {
@@ -354,14 +346,33 @@ public final class WorkManager {
         Block target = targetBlock(session.itemId);
         if (target == null) return;
         BlockState state = target.getDefaultState();
+
         for (int level = 0; level <= session.expansionLevel; level++) {
-            int zOffset = level == 0 ? 12 : (PLOT_RADIUS + (level - 1) * 8) + 2;
-            for (int x : new int[]{-8, -4, 0, 4, 8}) {
-                for (int y = 0; y < 3; y++) {
-                    BlockPos targetPos = new BlockPos(session.plotX + x, FLOOR_Y + 1 + y,
-                        session.plotZ - zOffset);
-                    if (world.getBlockState(targetPos).isAir()) {
-                        world.setBlockState(targetPos, state, Block.NOTIFY_ALL);
+            if ("forest".equals(session.workType)) {
+                int rowZ = -8 - level * 8;
+                for (int x : new int[]{-8, -4, 0, 4, 8}) {
+                    for (int y = 0; y < 3; y++) {
+                        BlockPos pos = new BlockPos(session.plotX + x, FLOOR_Y + 1 + y,
+                            session.plotZ + rowZ);
+                        if (world.getBlockState(pos).isAir()) world.setBlockState(pos, state, Block.NOTIFY_ALL);
+                    }
+                }
+            } else if ("field".equals(session.workType) || "garden".equals(session.workType)) {
+                int startZ = -8 - level * 8;
+                for (int x : new int[]{-10, -5, 5, 10}) {
+                    for (int row = 0; row < 5; row++) {
+                        BlockPos pos = new BlockPos(session.plotX + x, FLOOR_Y + 2,
+                            session.plotZ + startZ + row * 2);
+                        if (world.getBlockState(pos).isAir()) world.setBlockState(pos, state, Block.NOTIFY_ALL);
+                    }
+                }
+            } else {
+                int zOffset = level == 0 ? 12 : (PLOT_RADIUS + (level - 1) * 8) + 2;
+                for (int x : new int[]{-8, -4, 0, 4, 8}) {
+                    for (int y = 0; y < 3; y++) {
+                        BlockPos pos = new BlockPos(session.plotX + x, FLOOR_Y + 1 + y,
+                            session.plotZ - zOffset);
+                        if (world.getBlockState(pos).isAir()) world.setBlockState(pos, state, Block.NOTIFY_ALL);
                     }
                 }
             }
