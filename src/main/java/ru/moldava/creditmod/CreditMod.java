@@ -8,6 +8,10 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnReason;
+import net.minecraft.entity.passive.VillagerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -79,6 +83,33 @@ public final class CreditMod implements ModInitializer {
             return ActionResult.PASS;
         });
 
+
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+            if (world.isClient || hand != Hand.MAIN_HAND || !(player instanceof ServerPlayerEntity serverPlayer)
+                || !(entity instanceof VillagerEntity villager)) {
+                return ActionResult.PASS;
+            }
+            if (villager.getCommandTags().contains("creditmod_mfo")) {
+                serverPlayer.sendMessage(Text.literal("§6Микрофинансовая организация\n§fЗайм: до четверти максимального стака предмета.\n"
+                    + "§fПроценты: +100% за игровые сутки.\n"
+                    + "§eВзять: §f/credit borrow " + villager.getCommandTags().stream()
+                        .filter(tag -> tag.startsWith("creditmod_org_")).map(tag -> tag.substring("creditmod_org_".length())).findFirst().orElse("mfo_plains")
+                    + " <количество>\n§eПогасить: §f/credit repay <организация> <количество>"), false);
+                return ActionResult.SUCCESS;
+            }
+            if (villager.getCommandTags().contains("creditmod_bank")) {
+                String organization = villager.getCommandTags().stream()
+                    .filter(tag -> tag.startsWith("creditmod_org_"))
+                    .map(tag -> tag.substring("creditmod_org_".length())).findFirst().orElse("bank_north");
+                serverPlayer.sendMessage(Text.literal("§6Банк\n§fКредит: до трёх максимальных стаков предмета.\n"
+                    + "§fПроценты: +50% каждые три игровых дня.\n"
+                    + "§eВзять: §f/credit borrow " + organization + " <количество>\n"
+                    + "§eПогасить: §f/credit repay " + organization + " <количество>"), false);
+                return ActionResult.SUCCESS;
+            }
+            return ActionResult.PASS;
+        });
+
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(CommandManager.literal("credit")
                 .then(CommandManager.literal("time").executes(ctx -> {
@@ -103,6 +134,17 @@ public final class CreditMod implements ModInitializer {
                             .executes(ctx -> repay(ctx.getSource().getPlayerOrThrow(),
                                 StringArgumentType.getString(ctx, "organization"),
                                 IntegerArgumentType.getInteger(ctx, "amount"))))))
+
+                .then(CommandManager.literal("npc")
+                    .then(CommandManager.literal("mfo")
+                        .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
+                            spawnBanker(ctx.getSource().getPlayerOrThrow(),
+                                StringArgumentType.getString(ctx, "organization"), false))))
+                    .then(CommandManager.literal("bank")
+                        .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
+                            spawnBanker(ctx.getSource().getPlayerOrThrow(),
+                                StringArgumentType.getString(ctx, "organization"), true))))
+                )
                 .then(CommandManager.literal("help").executes(ctx -> {
                     ctx.getSource().sendFeedback(() -> Text.literal(
                         "§6Credit Mod §7— ранняя версия\n" +
@@ -170,6 +212,29 @@ public final class CreditMod implements ModInitializer {
                 )
             );
         });
+    }
+
+
+    private static int spawnBanker(ServerPlayerEntity player, String organization, boolean bank) {
+        if (!ORGANIZATIONS.contains(organization) || bank != organization.startsWith("bank_")) {
+            player.sendMessage(Text.literal("§cОрганизация не соответствует типу NPC. МФО: mfo_..., банки: bank_..."), false);
+            return 0;
+        }
+        VillagerEntity villager = EntityType.VILLAGER.create(player.getServerWorld(), SpawnReason.COMMAND);
+        if (villager == null) {
+            player.sendMessage(Text.literal("§cНе удалось создать NPC."), false);
+            return 0;
+        }
+        villager.refreshPositionAndAngles(player.getX() + 1.5, player.getY(), player.getZ() + 1.5, player.getYaw(), 0);
+        villager.setCustomName(Text.literal(bank ? "Банкир" : "Микрофинансовый агент"));
+        villager.setCustomNameVisible(true);
+        villager.setPersistent();
+        villager.addCommandTag(bank ? "creditmod_bank" : "creditmod_mfo");
+        villager.addCommandTag("creditmod_org_" + organization);
+        player.getServerWorld().spawnEntity(villager);
+        player.sendMessage(Text.literal("§aСоздан NPC организации " + organization
+            + ". Нажми ПКМ по нему, чтобы открыть условия и команды."), false);
+        return 1;
     }
 
     private static String formatPos(BlockPos pos) {
