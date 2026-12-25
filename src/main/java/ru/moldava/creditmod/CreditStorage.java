@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 public final class CreditStorage {
@@ -22,6 +24,7 @@ public final class CreditStorage {
     private static final Type MAP_TYPE = new TypeToken<Map<String, DebtRecord>>() {}.getType();
     private static final Map<String, DebtRecord> DEBTS = new HashMap<>();
     private static final Map<String, HomeRecord> HOMES = new HashMap<>();
+    private static final Set<String> GENERATED_ORGANIZATIONS = new HashSet<>();
     private static long dayNumber = 1;
 
     private CreditStorage() {}
@@ -29,6 +32,7 @@ public final class CreditStorage {
     public static synchronized void load(MinecraftServer server) {
         DEBTS.clear();
         HOMES.clear();
+        GENERATED_ORGANIZATIONS.clear();
         dayNumber = 1;
         Path file = server.getSavePath(WorldSavePath.ROOT).resolve("creditmod-data.json");
         if (!Files.exists(file)) return;
@@ -42,6 +46,7 @@ public final class CreditStorage {
                     }
                 }
                 if (data.homes != null) HOMES.putAll(data.homes);
+                if (data.generatedOrganizations != null) GENERATED_ORGANIZATIONS.addAll(data.generatedOrganizations);
                 dayNumber = Math.max(1, data.dayNumber);
             }
         } catch (Exception exception) {
@@ -57,6 +62,7 @@ public final class CreditStorage {
             data.dayNumber = dayNumber;
             data.debts = new HashMap<>(DEBTS);
             data.homes = new HashMap<>(HOMES);
+            data.generatedOrganizations = new HashSet<>(GENERATED_ORGANIZATIONS);
             try (Writer writer = Files.newBufferedWriter(file)) {
                 GSON.toJson(data, writer);
             }
@@ -120,6 +126,14 @@ public final class CreditStorage {
         return HOMES.remove(homeKey(playerId, name)) != null;
     }
 
+    public static synchronized boolean isOrganizationGenerated(String organization) {
+        return GENERATED_ORGANIZATIONS.contains(organization);
+    }
+
+    public static synchronized void markOrganizationGenerated(String organization) {
+        GENERATED_ORGANIZATIONS.add(organization);
+    }
+
     public static synchronized long getDayNumber() {
         return dayNumber;
     }
@@ -141,5 +155,6 @@ public final class CreditStorage {
         long dayNumber = 1;
         Map<String, DebtRecord> debts = new HashMap<>();
         Map<String, HomeRecord> homes = new HashMap<>();
+        Set<String> generatedOrganizations = new HashSet<>();
     }
 }
