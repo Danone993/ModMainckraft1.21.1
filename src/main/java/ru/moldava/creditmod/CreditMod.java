@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.Block;
+import net.minecraft.command.CommandSource;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.EntityType;
@@ -164,26 +165,30 @@ public final class CreditMod implements ModInitializer {
                 )
                 .then(CommandManager.literal("borrow")
                     .then(CommandManager.argument("organization", StringArgumentType.word())
+                        .suggests((ctx, builder) -> CommandSource.suggestMatching(organizationSuggestions("all"), builder))
                         .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 576))
                             .executes(ctx -> borrow(ctx.getSource().getPlayerOrThrow(),
-                                StringArgumentType.getString(ctx, "organization"),
+                                resolveOrganization(StringArgumentType.getString(ctx, "organization")),
                                 IntegerArgumentType.getInteger(ctx, "amount"))))))
                 .then(CommandManager.literal("repay")
                     .then(CommandManager.argument("organization", StringArgumentType.word())
+                        .suggests((ctx, builder) -> CommandSource.suggestMatching(organizationSuggestions("all"), builder))
                         .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 2147483647))
                             .executes(ctx -> repay(ctx.getSource().getPlayerOrThrow(),
-                                StringArgumentType.getString(ctx, "organization"),
+                                resolveOrganization(StringArgumentType.getString(ctx, "organization")),
                                 IntegerArgumentType.getInteger(ctx, "amount"))))))
 
                 .then(CommandManager.literal("npc")
                     .then(CommandManager.literal("mfo")
-                        .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
-                            spawnBanker(ctx.getSource().getPlayerOrThrow(),
-                                StringArgumentType.getString(ctx, "organization"), false))))
+                        .then(CommandManager.argument("organization", StringArgumentType.word())
+                            .suggests((ctx, builder) -> CommandSource.suggestMatching(organizationSuggestions("mfo"), builder))
+                            .executes(ctx -> spawnBanker(ctx.getSource().getPlayerOrThrow(),
+                                resolveOrganization(StringArgumentType.getString(ctx, "organization")), false))))
                     .then(CommandManager.literal("bank")
-                        .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
-                            spawnBanker(ctx.getSource().getPlayerOrThrow(),
-                                StringArgumentType.getString(ctx, "organization"), true))))
+                        .then(CommandManager.argument("organization", StringArgumentType.word())
+                            .suggests((ctx, builder) -> CommandSource.suggestMatching(organizationSuggestions("bank"), builder))
+                            .executes(ctx -> spawnBanker(ctx.getSource().getPlayerOrThrow(),
+                                resolveOrganization(StringArgumentType.getString(ctx, "organization")), true))))
                 )
                 .then(CommandManager.literal("help").executes(ctx -> {
                     ctx.getSource().sendFeedback(() -> Text.literal(
@@ -256,6 +261,54 @@ public final class CreditMod implements ModInitializer {
     }
 
 
+    private static List<String> organizationSuggestions(String filter) {
+        List<String> values = new java.util.ArrayList<>();
+        if ("all".equals(filter) || "bank".equals(filter)) {
+            values.addAll(List.of("Северный_банк", "Восточный_банк", "Южный_банк", "Западный_банк"));
+        }
+        if ("all".equals(filter) || "mfo".equals(filter)) {
+            values.addAll(List.of("МФО_равнин", "МФО_лесов", "МФО_пустынь", "МФО_тайги",
+                "МФО_саванны", "МФО_джунглей", "МФО_болот", "МФО_снежных_гор"));
+        }
+        return values;
+    }
+
+    private static String resolveOrganization(String value) {
+        return switch (value) {
+            case "Северный_банк" -> "bank_north";
+            case "Восточный_банк" -> "bank_east";
+            case "Южный_банк" -> "bank_south";
+            case "Западный_банк" -> "bank_west";
+            case "МФО_равнин" -> "mfo_plains";
+            case "МФО_лесов" -> "mfo_forest";
+            case "МФО_пустынь" -> "mfo_desert";
+            case "МФО_тайги" -> "mfo_taiga";
+            case "МФО_саванны" -> "mfo_savanna";
+            case "МФО_джунглей" -> "mfo_jungle";
+            case "МФО_болот" -> "mfo_swamp";
+            case "МФО_снежных_гор" -> "mfo_snowy_mountains";
+            default -> value;
+        };
+    }
+
+    private static String organizationDisplayName(String id) {
+        return switch (id) {
+            case "bank_north" -> "Северный банк";
+            case "bank_east" -> "Восточный банк";
+            case "bank_south" -> "Южный банк";
+            case "bank_west" -> "Западный банк";
+            case "mfo_plains" -> "МФО равнин";
+            case "mfo_forest" -> "МФО лесов";
+            case "mfo_desert" -> "МФО пустынь";
+            case "mfo_taiga" -> "МФО тайги";
+            case "mfo_savanna" -> "МФО саванны";
+            case "mfo_jungle" -> "МФО джунглей";
+            case "mfo_swamp" -> "МФО болот";
+            case "mfo_snowy_mountains" -> "МФО снежных гор";
+            default -> id;
+        };
+    }
+
     private static int locateOrganizations(ServerPlayerEntity player, String filter) {
         ServerWorld world = player.getServerWorld();
         if (world != player.getServer().getOverworld()) {
@@ -297,7 +350,7 @@ public final class CreditMod implements ModInitializer {
                 if (distance < best) { best = distance; nearest = pos; nearestId = id; }
             }
             if (nearest != null) {
-                player.sendMessage(Text.literal("§aБлижайшее МФО: §e" + nearestId
+                player.sendMessage(Text.literal("§aБлижайшее МФО: §e" + organizationDisplayName(nearestId)
                     + " §7— X: " + nearest.getX() + ", Z: " + nearest.getZ()
                     + " §8(примерно " + Math.round(Math.sqrt(best)) + " блоков)."), false);
                 found++;
