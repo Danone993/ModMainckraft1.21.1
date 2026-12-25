@@ -469,6 +469,7 @@ public final class WorkManager {
         Item debtItem = debtItemId == null ? Items.AIR : Registries.ITEM.get(debtItemId);
         DebtRecord debt = CreditStorage.get(player.getUuid(), session.organization);
         if (debt == null) return;
+        boolean debtChanged = false;
 
         for (int i = 0; i < player.getInventory().size(); i++) {
             ItemStack stack = player.getInventory().getStack(i);
@@ -479,6 +480,7 @@ public final class WorkManager {
                 int accepted = (int) Math.min((long) stack.getCount(), debt.amount);
                 stack.decrement(accepted);
                 debt.amount -= accepted;
+                if (accepted > 0) debtChanged = true;
             } else {
                 // Any resource that does not match this debt is confiscated.
                 stack.setCount(0);
@@ -491,7 +493,7 @@ public final class WorkManager {
             finish(player, session);
             return;
         }
-        CreditStorage.save(player.getServer());
+        if (debtChanged) CreditStorage.save(player.getServer());
         if (player.getMainHandStack().isEmpty()) giveWorkTool(player, session);
     }
 
