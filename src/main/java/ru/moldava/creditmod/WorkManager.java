@@ -7,6 +7,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.AxeItem;
 import net.minecraft.item.HoeItem;
 import net.minecraft.item.Item;
@@ -268,26 +269,21 @@ public final class WorkManager {
 
     public static synchronized void onBlockBroken(World world, Entity player, BlockPos pos, BlockState state) {
         if (!WORK_DIMENSION.equals(world.getRegistryKey())
+            || !(world instanceof ServerWorld serverWorld)
             || !(player instanceof ServerPlayerEntity serverPlayer)) return;
         WorkSession session = ACTIVE.get(serverPlayer.getUuid().toString());
         if (session == null) return;
         Block target = targetBlock(session.itemId);
         if (target == null || !state.isOf(target)) return;
 
-        DebtRecord debt = CreditStorage.get(serverPlayer.getUuid(), session.organization);
-        if (debt == null) {
-            finish(serverPlayer, session);
-            return;
-        }
-        debt.amount = Math.max(0, debt.amount - 1);
-        CreditStorage.save(serverPlayer.getServer());
-        if (debt.amount == 0) {
-            CreditStorage.remove(serverPlayer.getUuid(), session.organization);
-            finish(serverPlayer, session);
-        } else {
-            serverPlayer.sendMessage(Text.literal("§eОтработка: §f" + debt.amount +
-                " §7блоков осталось. Организация: §e" + session.organization), true);
-        }
+        Identifier itemId = Identifier.tryParse(session.itemId);
+        if (itemId == null) return;
+        Item item = Registries.ITEM.get(itemId);
+        if (item == Items.AIR) return;
+        ItemEntity produced = new ItemEntity(serverWorld,
+            pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, new ItemStack(item, 1));
+        produced.setPickupDelay(0);
+        serverWorld.spawnEntity(produced);
     }
 
     public static synchronized boolean allowDamage(Entity entity) {
@@ -348,18 +344,35 @@ public final class WorkManager {
 
     private static void keepOnlyWorkTool(ServerPlayerEntity player, WorkSession session) {
         Identifier toolId = Identifier.tryParse(session.toolItemId);
+        Identifier debtItemId = Identifier.tryParse(session.itemId);
         Item tool = toolId == null ? Items.AIR : Registries.ITEM.get(toolId);
+        Item debtItem = debtItemId == null ? Items.AIR : Registries.ITEM.get(debtItemId);
+        DebtRecord debt = CreditStorage.get(player.getUuid(), session.organization);
+        if (debt == null) return;
+
         for (int i = 0; i < player.getInventory().size(); i++) {
             ItemStack stack = player.getInventory().getStack(i);
             if (stack.isEmpty()) continue;
             if (stack.getItem() == tool) {
                 if (stack.isDamageable()) stack.setDamage(0);
+            } else if (stack.getItem() == debtItem) {
+                int accepted = (int) Math.min((long) stack.getCount(), debt.amount);
+                stack.decrement(accepted);
+                debt.amount -= accepted;
             } else {
+                // Any resource that does not match this debt is confiscated.
                 stack.setCount(0);
             }
         }
         player.getInventory().markDirty();
-        if (player.getInventory().getMainHandStack().isEmpty()) giveWorkTool(player, session);
+        if (debt.amount <= 0) {
+            CreditStorage.remove(player.getUuid(), session.organization);
+            CreditStorage.save(player.getServer());
+            finish(player, session);
+            return;
+        }
+        CreditStorage.save(player.getServer());
+        if (player.getMainHandStack().isEmpty()) giveWorkTool(player, session);
     }
 
     private static void giveWorkTool(ServerPlayerEntity player, WorkSession session) {
