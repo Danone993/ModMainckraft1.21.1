@@ -35,7 +35,12 @@ public final class CreditStorage {
         try (Reader reader = Files.newBufferedReader(file)) {
             SaveData data = GSON.fromJson(reader, SaveData.class);
             if (data != null) {
-                if (data.debts != null) DEBTS.putAll(data.debts);
+                if (data.debts != null) {
+                    DEBTS.putAll(data.debts);
+                    for (DebtRecord debt : DEBTS.values()) {
+                        if (debt.createdDay <= 0) debt.createdDay = dayNumber;
+                    }
+                }
                 if (data.homes != null) HOMES.putAll(data.homes);
                 dayNumber = Math.max(1, data.dayNumber);
             }
