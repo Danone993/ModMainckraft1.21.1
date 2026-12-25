@@ -1,6 +1,7 @@
 package ru.moldava.creditmod;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -15,8 +16,16 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
+import java.util.List;
+import java.util.Set;
+
 public final class CreditMod implements ModInitializer {
     public static final String MOD_ID = "creditmod";
+    private static final Set<String> ORGANIZATIONS = Set.of(
+        "mfo_plains", "mfo_forest", "mfo_desert", "mfo_taiga", "mfo_savanna",
+        "mfo_jungle", "mfo_swamp", "mfo_snowy_mountains",
+        "bank_north", "bank_east", "bank_south", "bank_west"
+    );
     private static long phaseTicks = 0;
     private static long totalTicks = 0;
     private static boolean day = true;
@@ -40,20 +49,25 @@ public final class CreditMod implements ModInitializer {
                 }))
                 .then(CommandManager.literal("status").executes(ctx -> showDebt(ctx.getSource().getPlayerOrThrow())))
                 .then(CommandManager.literal("borrow")
-                    .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 64))
-                        .executes(ctx -> borrow(ctx.getSource().getPlayerOrThrow(),
-                            IntegerArgumentType.getInteger(ctx, "amount")))))
+                    .then(CommandManager.argument("organization", StringArgumentType.word())
+                        .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 576))
+                            .executes(ctx -> borrow(ctx.getSource().getPlayerOrThrow(),
+                                StringArgumentType.getString(ctx, "organization"),
+                                IntegerArgumentType.getInteger(ctx, "amount"))))))
                 .then(CommandManager.literal("repay")
-                    .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 2147483647))
-                        .executes(ctx -> repay(ctx.getSource().getPlayerOrThrow(),
-                            IntegerArgumentType.getInteger(ctx, "amount")))))
+                    .then(CommandManager.argument("organization", StringArgumentType.word())
+                        .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 2147483647))
+                            .executes(ctx -> repay(ctx.getSource().getPlayerOrThrow(),
+                                StringArgumentType.getString(ctx, "organization"),
+                                IntegerArgumentType.getInteger(ctx, "amount"))))))
                 .then(CommandManager.literal("help").executes(ctx -> {
                     ctx.getSource().sendFeedback(() -> Text.literal(
                         "§6Credit Mod §7— ранняя версия\n" +
                         "/credit time — игровое время\n" +
-                        "/credit borrow <количество> — взять предметный займ (предмет должен быть в руке)\n" +
-                        "/credit repay <количество> — погасить долг предметами того же типа\n" +
-                        "/credit status — посмотреть долг"
+                        "/credit borrow <организация> <количество> — взять займ\n" +
+                        "/credit repay <организация> <количество> — погасить займ\n" +
+                        "/credit status — посмотреть все долги\n" +
+                        "Организации: mfo_plains, mfo_forest, mfo_desert, mfo_taiga, mfo_savanna, mfo_jungle, mfo_swamp, mfo_snowy_mountains, bank_north, bank_east, bank_south, bank_west"
                     ), false);
                     return 1;
                 }))
@@ -62,19 +76,30 @@ public final class CreditMod implements ModInitializer {
     }
 
     private static int showDebt(ServerPlayerEntity player) {
-        DebtRecord debt = CreditStorage.get(player.getUuid());
-        if (debt == null) {
-            player.sendMessage(Text.literal("§aУ тебя нет активного займа."), false);
+        List<DebtRecord> debts = CreditStorage.getAll(player.getUuid());
+        if (debts.isEmpty()) {
+            player.sendMessage(Text.literal("§aУ тебя нет активных займов."), false);
             return 1;
         }
-        player.sendMessage(Text.literal("§6Твой долг: §e" + debt.amount + " §f" + debt.itemId +
-            " §7(изначально: " + debt.principal + ", начисление: +100% за игровые сутки)."), false);
-        return 1;
+        player.sendMessage(Text.literal("§6Активные займы:"), false);
+        for (DebtRecord debt : debts) {
+            player.sendMessage(Text.literal("§e" + debt.organization + " §7— §f" + debt.amount +
+                " " + debt.itemId + " §8(изначально: " + debt.principal + ")"), false);
+        }
+        return debts.size();
     }
 
-    private static int borrow(ServerPlayerEntity player, int amount) {
-        if (CreditStorage.get(player.getUuid()) != null) {
-            player.sendMessage(Text.literal("§cСначала полностью погаси текущий займ."), false);
+    private static boolean isKnownOrganization(String organization) {
+        return ORGANIZATIONS.contains(organization);
+    }
+
+    private static int borrow(ServerPlayerEntity player, String organization, int amount) {
+        if (!isKnownOrganization(organization)) {
+            player.sendMessage(Text.literal("§cНеизвестная организация. Используй /credit help."), false);
+            return 0;
+        }
+        if (CreditStorage.get(player.getUuid(), organization) != null) {
+            player.sendMessage(Text.literal("§cУ тебя уже есть непогашенный займ в " + organization + "."), false);
             return 0;
         }
         ItemStack held = player.getMainHandStack();
@@ -82,9 +107,10 @@ public final class CreditMod implements ModInitializer {
             player.sendMessage(Text.literal("§cВозьми в основную руку предмет, который хочешь занять."), false);
             return 0;
         }
-        int limit = Math.max(1, held.getMaxCount() / 4);
+        boolean bank = organization.startsWith("bank_");
+        int limit = bank ? held.getMaxCount() * 3 : Math.max(1, held.getMaxCount() / 4);
         if (amount > limit) {
-            player.sendMessage(Text.literal("§cДля этого предмета лимит займа: " + limit + " шт. (25% максимального стака)."), false);
+            player.sendMessage(Text.literal("§cЛимит этой организации: " + limit + " шт."), false);
             return 0;
         }
         ItemStack loanItems = new ItemStack(held.getItem(), amount);
@@ -96,18 +122,21 @@ public final class CreditMod implements ModInitializer {
             return 0;
         }
         String itemId = Registries.ITEM.getId(held.getItem()).toString();
-        long day = CreditStorage.getDayNumber();
-        CreditStorage.put(player.getUuid(), new DebtRecord(itemId, amount, amount, day));
+        String kind = bank ? "bank" : "mfo";
+        long currentDay = CreditStorage.getDayNumber();
+        CreditStorage.put(player.getUuid(), organization,
+            new DebtRecord(organization, itemId, kind, amount, amount, currentDay));
         CreditStorage.save(player.getServer());
-        player.sendMessage(Text.literal("§aЗайм оформлен: §e" + amount + " §f" + itemId +
-            "§a. Погашай предметами того же типа. Проценты: +100% за игровые сутки."), false);
+        player.sendMessage(Text.literal("§aЗайм в §e" + organization + " §aоформлен: " + amount +
+            " " + itemId + ". " + (bank ? "Проценты: +50% каждые 3 игровых дня." :
+            "Проценты: +100% за игровые сутки.")), false);
         return 1;
     }
 
-    private static int repay(ServerPlayerEntity player, int amount) {
-        DebtRecord debt = CreditStorage.get(player.getUuid());
+    private static int repay(ServerPlayerEntity player, String organization, int amount) {
+        DebtRecord debt = CreditStorage.get(player.getUuid(), organization);
         if (debt == null) {
-            player.sendMessage(Text.literal("§aУ тебя нет активного займа."), false);
+            player.sendMessage(Text.literal("§cВ этой организации у тебя нет активного займа."), false);
             return 0;
         }
         if (amount > debt.amount) {
@@ -123,10 +152,11 @@ public final class CreditMod implements ModInitializer {
         removeItems(player, debt.itemId, amount);
         debt.amount -= amount;
         if (debt.amount == 0) {
-            CreditStorage.remove(player.getUuid());
-            player.sendMessage(Text.literal("§aЗайм полностью погашен. Новых долгов нет."), false);
+            CreditStorage.remove(player.getUuid(), organization);
+            player.sendMessage(Text.literal("§aЗайм в " + organization + " полностью погашен."), false);
         } else {
-            player.sendMessage(Text.literal("§aВнесено: " + amount + ". Остаток долга: §e" + debt.amount), false);
+            player.sendMessage(Text.literal("§aВнесено: " + amount + ". Остаток в " + organization +
+                ": §e" + debt.amount), false);
         }
         CreditStorage.save(player.getServer());
         return 1;
@@ -183,11 +213,11 @@ public final class CreditMod implements ModInitializer {
                 CreditStorage.nextDay();
                 CreditStorage.save(server);
                 server.getPlayerManager().broadcast(Text.literal("§eНаступил новый игровой день: " +
-                    CreditStorage.getDayNumber() + ". Проценты по займам начислены."), false);
+                    CreditStorage.getDayNumber() + ". Начислены проценты по займам."), false);
                 for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-                    DebtRecord debt = CreditStorage.get(player.getUuid());
-                    if (debt != null) {
-                        player.sendMessage(Text.literal("§cТвой долг вырос до " + debt.amount + " " + debt.itemId + "."), false);
+                    for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
+                        player.sendMessage(Text.literal("§cДолг в " + debt.organization +
+                            " теперь составляет " + debt.amount + " " + debt.itemId + "."), false);
                     }
                 }
             }
