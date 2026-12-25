@@ -605,6 +605,19 @@ public final class WorkManager {
         workWorld.getGameRules().get(GameRules.DO_MOB_LOOT).set(true, server);
         workWorld.getGameRules().get(GameRules.DO_MOB_GRIEFING).set(false, server);
 
+        // Only players with an active penalty may enter the shared work dimension.
+        ServerWorld overworld = server.getOverworld();
+        BlockPos spawn = overworld.getSpawnPos();
+        for (ServerPlayerEntity visitor : server.getPlayerManager().getPlayerList()) {
+            if (WORK_DIMENSION.equals(visitor.getWorld().getRegistryKey())
+                && !ACTIVE.containsKey(visitor.getUuid().toString())) {
+                visitor.closeHandledScreen();
+                visitor.teleport(overworld, spawn.getX() + 0.5, spawn.getY() + 1.0,
+                    spawn.getZ() + 0.5, visitor.getYaw(), visitor.getPitch());
+                visitor.sendMessage(Text.literal("§cВ рабочее измерение допускаются только игроки на принудительной отработке."), false);
+            }
+        }
+
         Iterator<Map.Entry<String, WorkSession>> iterator = ACTIVE.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<String, WorkSession> entry = iterator.next();
@@ -631,6 +644,7 @@ public final class WorkManager {
             }
 
             expandToLevel(workWorld, session, debt.amount);
+            removeDroppedWorkTool(workWorld, session);
             keepOnlyWorkTool(player, session);
             refillTargetBlocks(workWorld, session);
             tickMobFarm(workWorld, session);
@@ -639,6 +653,20 @@ public final class WorkManager {
         if (++saveTicker >= 200) {
             saveTicker = 0;
             save(server);
+        }
+    }
+
+    private static void removeDroppedWorkTool(ServerWorld world, WorkSession session) {
+        Identifier id = Identifier.tryParse(session.toolItemId);
+        if (id == null) return;
+        Item tool = Registries.ITEM.get(id);
+        if (tool == Items.AIR) return;
+        Box area = new Box(session.plotX - plotRadius(session), FLOOR_Y,
+            session.plotZ - plotRadius(session), session.plotX + plotRadius(session) + 1,
+            FLOOR_Y + 12, session.plotZ + plotRadius(session) + 1);
+        for (ItemEntity dropped : world.getEntitiesByClass(ItemEntity.class, area,
+            entity -> entity.getStack().isOf(tool))) {
+            dropped.discard();
         }
     }
 
