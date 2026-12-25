@@ -237,7 +237,7 @@ public final class CollectorManager {
         BlockPos approximate = player.getBlockPos().add(offset[0], 0, offset[1]);
         BlockPos surface = world.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, approximate);
 
-        ZombieEntity zombie = EntityType.ZOMBIE.create(world);
+        CollectorEntity zombie = CreditMod.COLLECTOR_ENTITY.create(world);
         if (zombie == null) return false;
 
         zombie.refreshPositionAndAngles(surface.getX() + 0.5, surface.getY(), surface.getZ() + 0.5,
