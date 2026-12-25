@@ -167,6 +167,7 @@ public final class WorkManager {
         WorkSession session = new WorkSession();
         session.organization = pending.organization;
         session.itemId = pending.itemId;
+        session.principal = pending.principal;
         session.returnDimension = pending.returnDimension;
         session.returnX = pending.returnX;
         session.returnY = pending.returnY;
@@ -415,6 +416,7 @@ public final class WorkManager {
     private static final class WorkSession {
         String organization;
         String itemId;
+        long principal;
         String toolItemId;
         String returnDimension;
         double returnX, returnY, returnZ;
