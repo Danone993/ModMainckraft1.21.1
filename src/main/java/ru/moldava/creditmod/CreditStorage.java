@@ -21,12 +21,14 @@ public final class CreditStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Type MAP_TYPE = new TypeToken<Map<String, DebtRecord>>() {}.getType();
     private static final Map<String, DebtRecord> DEBTS = new HashMap<>();
+    private static final Map<String, HomeRecord> HOMES = new HashMap<>();
     private static long dayNumber = 1;
 
     private CreditStorage() {}
 
     public static synchronized void load(MinecraftServer server) {
         DEBTS.clear();
+        HOMES.clear();
         dayNumber = 1;
         Path file = server.getSavePath(WorldSavePath.ROOT).resolve("creditmod-data.json");
         if (!Files.exists(file)) return;
@@ -34,6 +36,7 @@ public final class CreditStorage {
             SaveData data = GSON.fromJson(reader, SaveData.class);
             if (data != null) {
                 if (data.debts != null) DEBTS.putAll(data.debts);
+                if (data.homes != null) HOMES.putAll(data.homes);
                 dayNumber = Math.max(1, data.dayNumber);
             }
         } catch (Exception exception) {
@@ -48,6 +51,7 @@ public final class CreditStorage {
             SaveData data = new SaveData();
             data.dayNumber = dayNumber;
             data.debts = new HashMap<>(DEBTS);
+            data.homes = new HashMap<>(HOMES);
             try (Writer writer = Files.newBufferedWriter(file)) {
                 GSON.toJson(data, writer);
             }
@@ -81,6 +85,36 @@ public final class CreditStorage {
         DEBTS.remove(key(playerId, organization));
     }
 
+
+    private static String homeKey(UUID playerId, String name) {
+        return playerId + "|" + name.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    public static synchronized boolean hasHome(UUID playerId) {
+        String prefix = playerId + "|";
+        return HOMES.keySet().stream().anyMatch(key -> key.startsWith(prefix));
+    }
+
+    public static synchronized List<HomeRecord> getHomes(UUID playerId) {
+        List<HomeRecord> result = new ArrayList<>();
+        String prefix = playerId + "|";
+        for (Map.Entry<String, HomeRecord> entry : HOMES.entrySet()) {
+            if (entry.getKey().startsWith(prefix)) result.add(entry.getValue());
+        }
+        return result;
+    }
+
+    public static synchronized boolean addHome(UUID playerId, HomeRecord home) {
+        String key = homeKey(playerId, home.name);
+        if (HOMES.containsKey(key)) return false;
+        HOMES.put(key, home);
+        return true;
+    }
+
+    public static synchronized boolean removeHome(UUID playerId, String name) {
+        return HOMES.remove(homeKey(playerId, name)) != null;
+    }
+
     public static synchronized long getDayNumber() {
         return dayNumber;
     }
@@ -101,5 +135,6 @@ public final class CreditStorage {
     private static final class SaveData {
         long dayNumber = 1;
         Map<String, DebtRecord> debts = new HashMap<>();
+        Map<String, HomeRecord> homes = new HashMap<>();
     }
 }
