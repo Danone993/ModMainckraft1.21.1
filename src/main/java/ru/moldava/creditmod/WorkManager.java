@@ -250,7 +250,6 @@ public final class WorkManager {
     }
 
     private static void ensureStructure(ServerWorld world, UUID owner, WorkSession session) {
-        world.getGameRules().get(GameRules.DO_TILE_DROPS).set(false, world.getServer());
         if (session.generated) return;
 
         int cx = session.plotX;
@@ -675,27 +674,8 @@ public final class WorkManager {
         return -1;
     }
 
-    public static synchronized void onBlockBroken(World world, Entity player, BlockPos pos, BlockState state) {
-        if (!WORK_DIMENSION.equals(world.getRegistryKey())
-            || !(world instanceof ServerWorld serverWorld)
-            || !(player instanceof ServerPlayerEntity serverPlayer)) return;
-        WorkSession session = ACTIVE.get(serverPlayer.getUuid().toString());
-        if (session == null) return;
-        Block target = targetBlock(session.itemId);
-        Block crop = cropBlockForItem(session.itemId);
-        boolean matchingResource = target != null ? state.isOf(target) : crop != null && state.isOf(crop);
-        if (!matchingResource) return;
-
-        Identifier itemId = Identifier.tryParse(session.itemId);
-        if (itemId == null) return;
-        Item item = Registries.ITEM.get(itemId);
-        if (item == Items.AIR) return;
-        ItemEntity produced = new ItemEntity(serverWorld,
-            pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, new ItemStack(item, 1));
-        produced.setPickupDelay(0);
-        serverWorld.spawnEntity(produced);
-    }
-
+    // Work resources now use vanilla block/crop drops. The old manual drop duplicated
+    // vanilla loot once tile drops were restored.
     public static synchronized boolean isWorking(UUID playerId) {
         return ACTIVE.containsKey(playerId.toString());
     }
@@ -730,10 +710,8 @@ public final class WorkManager {
     public static synchronized void tick(MinecraftServer server) {
         ServerWorld workWorld = server.getWorld(WORK_DIMENSION);
         if (workWorld == null) return;
-        workWorld.getGameRules().get(GameRules.DO_TILE_DROPS).set(false, server);
-        workWorld.getGameRules().get(GameRules.DO_MOB_LOOT).set(true, server);
-        workWorld.getGameRules().get(GameRules.DO_MOB_GRIEFING).set(false, server);
-
+        // Do not change GameRules here: Minecraft shares them across dimensions in
+        // the same save. Mutating a rule for the work dimension also changes the overworld.
         // Only players with an active penalty may enter the shared work dimension.
         ServerWorld overworld = server.getOverworld();
         BlockPos spawn = overworld.getSpawnPos();
