@@ -24,7 +24,8 @@ public final class CreditStorage {
     private static final Type MAP_TYPE = new TypeToken<Map<String, DebtRecord>>() {}.getType();
     private static final Map<String, DebtRecord> DEBTS = new HashMap<>();
     private static final Map<String, HomeRecord> HOMES = new HashMap<>();
-    private static final Set<String> GENERATED_ORGANIZATIONS = new HashSet<>();\n    private static final Map<String, int[]> ORGANIZATION_POSITIONS = new HashMap<>();
+    private static final Set<String> GENERATED_ORGANIZATIONS = new HashSet<>();
+    private static final Map<String, int[]> ORGANIZATION_POSITIONS = new HashMap<>();
     private static long dayNumber = 1;
 
     private CreditStorage() {}
@@ -32,7 +33,8 @@ public final class CreditStorage {
     public static synchronized void load(MinecraftServer server) {
         DEBTS.clear();
         HOMES.clear();
-        GENERATED_ORGANIZATIONS.clear();\n        ORGANIZATION_POSITIONS.clear();
+        GENERATED_ORGANIZATIONS.clear();
+        ORGANIZATION_POSITIONS.clear();
         dayNumber = 1;
         Path file = server.getSavePath(WorldSavePath.ROOT).resolve("creditmod-data.json");
         if (!Files.exists(file)) return;
@@ -43,7 +45,8 @@ public final class CreditStorage {
                     DEBTS.putAll(data.debts);
                 }
                 if (data.homes != null) HOMES.putAll(data.homes);
-                if (data.generatedOrganizations != null) GENERATED_ORGANIZATIONS.addAll(data.generatedOrganizations);\n                if (data.organizationPositions != null) ORGANIZATION_POSITIONS.putAll(data.organizationPositions);
+                if (data.generatedOrganizations != null) GENERATED_ORGANIZATIONS.addAll(data.generatedOrganizations);
+                if (data.organizationPositions != null) ORGANIZATION_POSITIONS.putAll(data.organizationPositions);
                 dayNumber = Math.max(1, data.dayNumber);
                 for (DebtRecord debt : DEBTS.values()) {
                     if (debt.createdDay <= 0) debt.createdDay = dayNumber;
@@ -62,7 +65,8 @@ public final class CreditStorage {
             data.dayNumber = dayNumber;
             data.debts = new HashMap<>(DEBTS);
             data.homes = new HashMap<>(HOMES);
-            data.generatedOrganizations = new HashSet<>(GENERATED_ORGANIZATIONS);\n            data.organizationPositions = new HashMap<>(ORGANIZATION_POSITIONS);
+            data.generatedOrganizations = new HashSet<>(GENERATED_ORGANIZATIONS);
+            data.organizationPositions = new HashMap<>(ORGANIZATION_POSITIONS);
             try (Writer writer = Files.newBufferedWriter(file)) {
                 GSON.toJson(data, writer);
             }
@@ -165,6 +169,7 @@ public final class CreditStorage {
         long dayNumber = 1;
         Map<String, DebtRecord> debts = new HashMap<>();
         Map<String, HomeRecord> homes = new HashMap<>();
-        Set<String> generatedOrganizations = new HashSet<>();\n        Map<String, int[]> organizationPositions = new HashMap<>();
+        Set<String> generatedOrganizations = new HashSet<>();
+        Map<String, int[]> organizationPositions = new HashMap<>();
     }
 }
