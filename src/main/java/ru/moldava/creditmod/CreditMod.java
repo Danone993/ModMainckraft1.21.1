@@ -76,7 +76,6 @@ public final class CreditMod implements ModInitializer {
             // Restore vanilla block drops when this mod starts.
             if (!server.getGameRules().getBoolean(net.minecraft.world.GameRules.DO_TILE_DROPS)) {
                 server.getGameRules().get(net.minecraft.world.GameRules.DO_TILE_DROPS).set(true, server);
-                CreditMod.LOGGER.warn("Credit Mod restored doTileDrops=true; an older build had disabled vanilla block drops.");
             }
             long timeOfDay = server.getOverworld().getTimeOfDay();
             lastDawnCycle = Math.floorDiv(timeOfDay + 1000L, 24000L);
