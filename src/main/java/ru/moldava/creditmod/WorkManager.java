@@ -567,7 +567,7 @@ public final class WorkManager {
         if (workWorld == null) return;
         workWorld.getGameRules().get(GameRules.DO_TILE_DROPS).set(false, server);
         workWorld.getGameRules().get(GameRules.DO_MOB_LOOT).set(true, server);
-        workWorld.getGameRules().get(GameRules.MOB_GRIEFING).set(false, server);
+        workWorld.getGameRules().get(GameRules.DO_MOB_GRIEFING).set(false, server);
 
         Iterator<Map.Entry<String, WorkSession>> iterator = ACTIVE.entrySet().iterator();
         while (iterator.hasNext()) {
