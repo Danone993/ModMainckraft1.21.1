@@ -14,6 +14,8 @@ import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.passive.VillagerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -522,15 +524,73 @@ public final class CreditMod implements ModInitializer {
 
     private static boolean spawnOrganizationNpc(ServerWorld world, BlockPos approximate, String organization, boolean bank) {
         BlockPos surface = world.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, approximate);
+        buildOrganizationBuilding(world, surface, bank);
         VillagerEntity villager = EntityType.VILLAGER.create(world);
         if (villager == null) return false;
-        villager.refreshPositionAndAngles(surface.getX() + 0.5, surface.getY(), surface.getZ() + 0.5, 0, 0);
+        villager.refreshPositionAndAngles(surface.getX() + 0.5, surface.getY(), surface.getZ() - 3.5, 0, 0);
         villager.setCustomName(Text.literal(bank ? "Банкир" : "Микрофинансовый агент"));
         villager.setCustomNameVisible(true);
         villager.setPersistent();
         villager.addCommandTag(bank ? "creditmod_bank" : "creditmod_mfo");
         villager.addCommandTag("creditmod_org_" + organization);
         return world.spawnEntity(villager);
+    }
+
+    /**
+     * Builds a compact, fully enclosed organization building at the generated site.
+     * Banks receive a larger stone-and-dark-oak hall; MFOs receive a smaller timber office.
+     */
+    private static void buildOrganizationBuilding(ServerWorld world, BlockPos surface, boolean bank) {
+        int radiusX = bank ? 9 : 6;
+        int radiusZ = bank ? 7 : 5;
+        int floorY = surface.getY() - 1;
+        BlockState floor = (bank ? Blocks.POLISHED_ANDESITE : Blocks.SPRUCE_PLANKS).getDefaultState();
+        BlockState wall = (bank ? Blocks.STONE_BRICKS : Blocks.SPRUCE_LOG).getDefaultState();
+        BlockState trim = (bank ? Blocks.POLISHED_DIORITE : Blocks.STRIPPED_SPRUCE_LOG).getDefaultState();
+        BlockState roof = (bank ? Blocks.DARK_OAK_PLANKS : Blocks.SPRUCE_PLANKS).getDefaultState();
+        BlockState glass = Blocks.GLASS.getDefaultState();
+
+        for (int x = -radiusX; x <= radiusX; x++) {
+            for (int z = -radiusZ; z <= radiusZ; z++) {
+                world.setBlockState(surface.add(x, -1, z), floor, Block.NOTIFY_ALL);
+                boolean edge = Math.abs(x) == radiusX || Math.abs(z) == radiusZ;
+                if (edge) {
+                    for (int y = 0; y <= 4; y++) {
+                        boolean corner = Math.abs(x) == radiusX && Math.abs(z) == radiusZ;
+                        BlockState part = corner ? trim : wall;
+                        // Leave a two-block-wide entrance in the front wall.
+                        if (z == radiusZ && x >= -1 && x <= 1 && y <= 1) continue;
+                        boolean window = y >= 2 && y <= 3
+                            && ((Math.abs(x) == radiusX && (z == -2 || z == -1 || z == 1 || z == 2))
+                                || (Math.abs(z) == radiusZ && (x == -4 || x == -3 || x == 3 || x == 4)));
+                        world.setBlockState(surface.add(x, y, z), window ? glass : part, Block.NOTIFY_ALL);
+                    }
+                }
+            }
+        }
+
+        for (int x = -radiusX - 1; x <= radiusX + 1; x++) {
+            for (int z = -radiusZ - 1; z <= radiusZ + 1; z++) {
+                world.setBlockState(surface.add(x, 5, z), roof, Block.NOTIFY_ALL);
+            }
+        }
+        // Raised central roof strip and a clear, lit entrance.
+        for (int x = -2; x <= 2; x++) {
+            world.setBlockState(surface.add(x, 6, 0), trim, Block.NOTIFY_ALL);
+        }
+        world.setBlockState(surface.add(-2, 2, radiusZ - 1), Blocks.LANTERN.getDefaultState(), Block.NOTIFY_ALL);
+        world.setBlockState(surface.add(2, 2, radiusZ - 1), Blocks.LANTERN.getDefaultState(), Block.NOTIFY_ALL);
+        // Service counter and a back-office feature make the interior visibly functional.
+        for (int x = -2; x <= 2; x++) {
+            world.setBlockState(surface.add(x, 0, -1),
+                (bank ? Blocks.SMOOTH_STONE_SLAB : Blocks.SPRUCE_SLAB).getDefaultState(), Block.NOTIFY_ALL);
+        }
+        world.setBlockState(surface.add(0, 0, -radiusZ + 2),
+            (bank ? Blocks.LECTERN : Blocks.BARREL).getDefaultState(), Block.NOTIFY_ALL);
+        world.setBlockState(surface.add(-radiusX + 2, 1, -radiusZ + 2),
+            Blocks.LANTERN.getDefaultState(), Block.NOTIFY_ALL);
+        world.setBlockState(surface.add(radiusX - 2, 1, -radiusZ + 2),
+            Blocks.LANTERN.getDefaultState(), Block.NOTIFY_ALL);
     }
 
     private static void tick(MinecraftServer server) {
