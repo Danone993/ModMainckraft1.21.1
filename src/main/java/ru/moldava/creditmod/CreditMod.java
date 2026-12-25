@@ -10,7 +10,6 @@ import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.entity.EntityType;
-import net.minecraft.entity.SpawnReason;
 import net.minecraft.entity.passive.VillagerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -220,7 +219,7 @@ public final class CreditMod implements ModInitializer {
             player.sendMessage(Text.literal("§cОрганизация не соответствует типу NPC. МФО: mfo_..., банки: bank_..."), false);
             return 0;
         }
-        VillagerEntity villager = EntityType.VILLAGER.create(player.getServerWorld(), SpawnReason.COMMAND);
+        VillagerEntity villager = EntityType.VILLAGER.create(player.getServerWorld());
         if (villager == null) {
             player.sendMessage(Text.literal("§cНе удалось создать NPC."), false);
             return 0;
