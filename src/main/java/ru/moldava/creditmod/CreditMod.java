@@ -356,9 +356,9 @@ public final class CreditMod implements ModInitializer {
     }
 
 
-    public static void handleGuiAction(ServerPlayerEntity player, String organization, int amount, int action) {
+    public static void handleGuiAction(ServerPlayerEntity player, String organization, String itemId, int amount, int action) {
         if (organization == null || !ORGANIZATIONS.contains(organization) || amount < 1 || amount > 576
-            || (action != 0 && action != 1)) {
+            || itemId == null || itemId.length() > 128 || (action != 0 && action != 1)) {
             player.sendMessage(Text.literal("§cНекорректный запрос кредитного кабинета."), false);
             return;
         }
@@ -368,7 +368,7 @@ public final class CreditMod implements ModInitializer {
             player.sendMessage(Text.literal("§cПодойди к NPC именно этой организации, чтобы выполнить операцию."), false);
             return;
         }
-        if (action == 0) borrow(player, organization, amount);
+        if (action == 0) borrowSelected(player, organization, itemId, amount);
         else repay(player, organization, amount);
     }
 
@@ -397,6 +397,63 @@ public final class CreditMod implements ModInitializer {
 
     private static boolean isKnownOrganization(String organization) {
         return ORGANIZATIONS.contains(organization);
+    }
+
+    private static int borrowSelected(ServerPlayerEntity player, String organization, String itemId, int amount) {
+        if (WorkManager.isWorking(player.getUuid())) {
+            player.sendMessage(Text.literal("§cНовые займы недоступны во время принудительной отработки."), false);
+            return 0;
+        }
+        if (!isKnownOrganization(organization) || !isNearOrganizationNpc(player, organization)) {
+            player.sendMessage(Text.literal("§cОформить займ можно только рядом с NPC нужной организации."), false);
+            return 0;
+        }
+        if (!CreditStorage.hasHome(player.getUuid())) {
+            player.sendMessage(Text.literal("§cСначала зарегистрируй хотя бы один дом: /homeset <название>."), false);
+            return 0;
+        }
+        if (CreditStorage.get(player.getUuid(), organization) != null) {
+            player.sendMessage(Text.literal("§cУ тебя уже есть непогашенный займ в " + organization + "."), false);
+            return 0;
+        }
+        Identifier id = Identifier.tryParse(itemId);
+        if (id == null || !Registries.ITEM.containsId(id)) {
+            player.sendMessage(Text.literal("§cТакого предмета не существует."), false);
+            return 0;
+        }
+        Item item = Registries.ITEM.get(id);
+        if (item == Items.AIR) {
+            player.sendMessage(Text.literal("§cВоздух нельзя взять в долг."), false);
+            return 0;
+        }
+        if (!(item instanceof BlockItem) && !WorkManager.supportsNonBlockWorkItem(itemId)) {
+            player.sendMessage(Text.literal("§cЭтот предмет нельзя взять в долг: доступны строительные блоки, поддерживаемые ресурсы мобов и сельскохозяйственные культуры."), false);
+            return 0;
+        }
+        boolean bank = organization.startsWith("bank_");
+        int limit = bank ? item.getMaxCount() * 3 : Math.max(1, item.getMaxCount() / 4);
+        if (amount > limit) {
+            player.sendMessage(Text.literal("§cЛимит этой организации для предмета: " + limit + " шт."), false);
+            return 0;
+        }
+        ItemStack loanItems = new ItemStack(item, amount);
+        player.getInventory().insertStack(loanItems);
+        if (!loanItems.isEmpty()) {
+            int inserted = amount - loanItems.getCount();
+            if (inserted > 0) removeItems(player, itemId, inserted);
+            player.sendMessage(Text.literal("§cВ инвентаре недостаточно места для займа."), false);
+            return 0;
+        }
+        String kind = bank ? "bank" : "mfo";
+        DebtRecord newDebt = new DebtRecord(organization, itemId, kind, amount, amount, CreditStorage.getDayNumber());
+        newDebt.loanSharePercent = Math.max(1, Math.min(100,
+            (int) ((amount * 100L + limit - 1L) / limit)));
+        CreditStorage.put(player.getUuid(), organization, newDebt);
+        CreditStorage.save(player.getServer());
+        player.sendMessage(Text.literal("§aЗайм оформлен: " + amount + " × " + item.getName().getString()
+            + " (§e" + itemId + "§a). " + (bank ? "Проценты: +50% каждые 3 игровых дня."
+            : "Проценты: +100% за игровые сутки.")), false);
+        return 1;
     }
 
     private static int borrow(ServerPlayerEntity player, String organization, int amount) {
