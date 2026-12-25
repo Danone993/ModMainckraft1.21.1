@@ -376,6 +376,10 @@ public final class CreditMod implements ModInitializer {
     }
 
     private static int repay(ServerPlayerEntity player, String organization, int amount) {
+        if (WorkManager.isWorking(player.getUuid())) {
+            player.sendMessage(Text.literal("§cОбычное погашение недоступно во время принудительной отработки."), false);
+            return 0;
+        }
         DebtRecord debt = CreditStorage.get(player.getUuid(), organization);
         if (debt == null) {
             player.sendMessage(Text.literal("§cВ этой организации у тебя нет активного займа."), false);
