@@ -152,6 +152,8 @@ public final class WorkManager {
             ServerWorld workWorld = player.getServer().getWorld(WORK_DIMENSION);
             if (workWorld != null) {
                 ensureStructure(workWorld, player.getUuid(), session);
+                DebtRecord currentDebt = CreditStorage.get(player.getUuid(), session.organization);
+                if (currentDebt != null) expandToLevel(workWorld, session, currentDebt.amount);
                 player.getInventory().clear();
                 giveWorkTool(player, session);
                 player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
@@ -192,6 +194,8 @@ public final class WorkManager {
         }
 
         ensureStructure(workWorld, player.getUuid(), session);
+        DebtRecord currentDebt = CreditStorage.get(player.getUuid(), session.organization);
+        if (currentDebt != null) expandToLevel(workWorld, session, currentDebt.amount);
         player.getInventory().clear();
         giveWorkTool(player, session);
         player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
@@ -291,6 +295,77 @@ public final class WorkManager {
         return "mine";
     }
 
+    private static int desiredExpansion(long remaining) {
+        if (remaining > 384) return 3;
+        if (remaining > 192) return 2;
+        if (remaining > 64) return 1;
+        return 0;
+    }
+
+    private static int plotRadius(WorkSession session) {
+        return PLOT_RADIUS + session.expansionLevel * 8;
+    }
+
+    private static void expandToLevel(ServerWorld world, WorkSession session, long remaining) {
+        int desired = desiredExpansion(remaining);
+        BlockState wall = switch (session.workType == null ? "mine" : session.workType) {
+            case "forest" -> Blocks.OAK_LOG.getDefaultState();
+            case "field", "garden" -> Blocks.OAK_FENCE.getDefaultState();
+            default -> Blocks.DEEPSLATE_BRICKS.getDefaultState();
+        };
+        BlockState floor = switch (session.workType == null ? "mine" : session.workType) {
+            case "forest" -> Blocks.GRASS_BLOCK.getDefaultState();
+            case "field" -> Blocks.DIRT.getDefaultState();
+            case "garden" -> Blocks.MOSS_BLOCK.getDefaultState();
+            default -> Blocks.STONE_BRICKS.getDefaultState();
+        };
+        while (session.expansionLevel < desired) {
+            int oldRadius = plotRadius(session);
+            int newRadius = oldRadius + 8;
+            for (int x = -newRadius; x <= newRadius; x++) {
+                for (int z = -newRadius; z <= newRadius; z++) {
+                    world.setBlockState(new BlockPos(session.plotX + x, FLOOR_Y, session.plotZ + z),
+                        floor, Block.NOTIFY_ALL);
+                    if (Math.abs(x) == newRadius || Math.abs(z) == newRadius) {
+                        for (int y = FLOOR_Y + 1; y <= FLOOR_Y + 7; y++) {
+                            world.setBlockState(new BlockPos(session.plotX + x, y, session.plotZ + z),
+                                wall, Block.NOTIFY_ALL);
+                        }
+                    }
+                    world.setBlockState(new BlockPos(session.plotX + x, FLOOR_Y + 8, session.plotZ + z),
+                        Blocks.GLASS.getDefaultState(), Block.NOTIFY_ALL);
+                }
+            }
+            // Open a short passage through the previous north wall, keeping the new area connected.
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int y = FLOOR_Y + 1; y <= FLOOR_Y + 3; y++) {
+                    world.setBlockState(new BlockPos(session.plotX + dx, y, session.plotZ - oldRadius),
+                        Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+                }
+            }
+            session.expansionLevel++;
+            refillTargetBlocks(world, session);
+        }
+    }
+
+    private static void refillTargetBlocks(ServerWorld world, WorkSession session) {
+        Block target = targetBlock(session.itemId);
+        if (target == null) return;
+        BlockState state = target.getDefaultState();
+        for (int level = 0; level <= session.expansionLevel; level++) {
+            int zOffset = level == 0 ? 12 : (PLOT_RADIUS + (level - 1) * 8) + 2;
+            for (int x : new int[]{-8, -4, 0, 4, 8}) {
+                for (int y = 0; y < 3; y++) {
+                    BlockPos targetPos = new BlockPos(session.plotX + x, FLOOR_Y + 1 + y,
+                        session.plotZ - zOffset);
+                    if (world.getBlockState(targetPos).isAir()) {
+                        world.setBlockState(targetPos, state, Block.NOTIFY_ALL);
+                    }
+                }
+            }
+        }
+    }
+
     private static Block targetBlock(String itemId) {
         Identifier id = Identifier.tryParse(itemId);
         if (id == null) return null;
@@ -307,8 +382,8 @@ public final class WorkManager {
         if (session == null) return false;
         Block target = targetBlock(session.itemId);
         return target != null && state.isOf(target)
-            && Math.abs(pos.getX() - session.plotX) <= PLOT_RADIUS
-            && Math.abs(pos.getZ() - session.plotZ) <= PLOT_RADIUS
+            && Math.abs(pos.getX() - session.plotX) <= plotRadius(session)
+            && Math.abs(pos.getZ() - session.plotZ) <= plotRadius(session)
             && pos.getY() > FLOOR_Y && pos.getY() < FLOOR_Y + 8;
     }
 
@@ -340,6 +415,10 @@ public final class WorkManager {
             || !WORK_DIMENSION.equals(player.getWorld().getRegistryKey());
     }
 
+    public static synchronized boolean allowDeath(Entity entity) {
+        return !(entity instanceof ServerPlayerEntity player) || !isWorking(player.getUuid());
+    }
+
     public static synchronized void tick(MinecraftServer server) {
         ServerWorld workWorld = server.getWorld(WORK_DIMENSION);
         if (workWorld == null) return;
@@ -363,26 +442,16 @@ public final class WorkManager {
             }
 
             if (!WORK_DIMENSION.equals(player.getWorld().getRegistryKey())
-                || Math.abs(player.getX() - session.plotX) > PLOT_RADIUS - 2
-                || Math.abs(player.getZ() - session.plotZ) > PLOT_RADIUS - 2
+                || Math.abs(player.getX() - session.plotX) > plotRadius(session) - 2
+                || Math.abs(player.getZ() - session.plotZ) > plotRadius(session) - 2
                 || player.getY() < FLOOR_Y || player.getY() > FLOOR_Y + 7) {
                 player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
                     session.plotZ + 10.5, 180.0F, 0.0F);
             }
 
+            expandToLevel(workWorld, session, debt.amount);
             keepOnlyWorkTool(player, session);
-            Block target = targetBlock(session.itemId);
-            if (target != null) {
-                BlockState state = target.getDefaultState();
-                for (int x : new int[]{-8, -4, 0, 4, 8}) {
-                    for (int y = 0; y < 3; y++) {
-                        BlockPos targetPos = new BlockPos(session.plotX + x, FLOOR_Y + 1 + y, session.plotZ - 12);
-                        if (workWorld.getBlockState(targetPos).isAir()) {
-                            workWorld.setBlockState(targetPos, state, Block.NOTIFY_ALL);
-                        }
-                    }
-                }
-            }
+            refillTargetBlocks(workWorld, session);
         }
 
         if (++saveTicker >= 200) {
@@ -485,6 +554,7 @@ public final class WorkManager {
         double returnX, returnY, returnZ;
         float returnYaw, returnPitch;
         int plotX, plotZ;
+        int expansionLevel;
         boolean generated;
     }
 
