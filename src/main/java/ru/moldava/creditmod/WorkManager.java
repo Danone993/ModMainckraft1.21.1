@@ -325,12 +325,25 @@ public final class WorkManager {
 
     private static String workType(String itemId) {
         if (mobTypeForDrop(itemId) != null) return "mobfarm";
+        if (cropBlockForItem(itemId) != null) return "garden";
         return workType(targetBlock(itemId));
     }
 
-    /** Mob drops supported as loan goods and produced by a matching, bounded farm. */
-    public static boolean supportsMobDropItem(String itemId) {
-        return mobTypeForDrop(itemId) != null;
+    /** Non-block work goods have a dedicated farm that produces the exact loan item. */
+    public static boolean supportsNonBlockWorkItem(String itemId) {
+        return mobTypeForDrop(itemId) != null || cropBlockForItem(itemId) != null;
+    }
+
+    private static Block cropBlockForItem(String itemId) {
+        if (itemId == null) return null;
+        return switch (itemId) {
+            case "minecraft:wheat" -> Blocks.WHEAT;
+            case "minecraft:carrot" -> Blocks.CARROTS;
+            case "minecraft:potato" -> Blocks.POTATOES;
+            case "minecraft:beetroot" -> Blocks.BEETROOTS;
+            case "minecraft:nether_wart" -> Blocks.NETHER_WART;
+            default -> null;
+        };
     }
 
     private static String mobTypeForDrop(String itemId) {
@@ -453,6 +466,25 @@ public final class WorkManager {
     }
 
     private static void refillTargetBlocks(ServerWorld world, WorkSession session) {
+        Block crop = cropBlockForItem(session.itemId);
+        if (crop != null) {
+            // Replant the exact crop item on hydrated farmland after each harvest.
+            for (int level = 0; level <= session.expansionLevel; level++) {
+                int rowZ = -8 - level * 8;
+                for (int x : new int[]{-10, -5, 5, 10}) {
+                    for (int row = 0; row < 5; row++) {
+                        BlockPos soil = new BlockPos(session.plotX + x, FLOOR_Y + 1,
+                            session.plotZ + rowZ + row * 2);
+                        BlockPos plant = soil.up();
+                        if (world.getBlockState(soil).isOf(Blocks.FARMLAND)
+                            && world.getBlockState(plant).isAir()) {
+                            world.setBlockState(plant, crop.getDefaultState(), Block.NOTIFY_ALL);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         Block target = targetBlock(session.itemId);
         if (target == null) return;
         BlockState state = target.getDefaultState();
@@ -517,10 +549,12 @@ public final class WorkManager {
         WorkSession session = ACTIVE.get(serverPlayer.getUuid().toString());
         if (session == null) return false;
         Block target = targetBlock(session.itemId);
-        // Only the assigned, loan-share-tier tool may mine the debt resource.
+        Block crop = cropBlockForItem(session.itemId);
+        // Only the assigned, loan-share-tier tool may harvest the debt resource.
         ItemStack held = serverPlayer.getMainHandStack();
         if (held.isEmpty() || !held.isOf(workTool(session))) return false;
-        return target != null && state.isOf(target)
+        boolean matchingResource = target != null ? state.isOf(target) : crop != null && state.isOf(crop);
+        return matchingResource
             && Math.abs(pos.getX() - session.plotX) <= plotRadius(session)
             && Math.abs(pos.getZ() - session.plotZ) <= plotRadius(session)
             && pos.getY() > FLOOR_Y && pos.getY() < FLOOR_Y + 8;
@@ -533,7 +567,9 @@ public final class WorkManager {
         WorkSession session = ACTIVE.get(serverPlayer.getUuid().toString());
         if (session == null) return;
         Block target = targetBlock(session.itemId);
-        if (target == null || !state.isOf(target)) return;
+        Block crop = cropBlockForItem(session.itemId);
+        boolean matchingResource = target != null ? state.isOf(target) : crop != null && state.isOf(crop);
+        if (!matchingResource) return;
 
         Identifier itemId = Identifier.tryParse(session.itemId);
         if (itemId == null) return;
@@ -664,9 +700,10 @@ public final class WorkManager {
             case 0 -> Items.WOODEN_SWORD; case 1 -> Items.STONE_SWORD; case 2 -> Items.GOLDEN_SWORD;
             case 3 -> Items.IRON_SWORD; default -> Items.DIAMOND_SWORD;
         };
+        boolean cropWork = cropBlockForItem(session.itemId) != null;
         boolean axe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.AXE_MINEABLE);
         boolean shovel = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.SHOVEL_MINEABLE);
-        boolean hoe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.HOE_MINEABLE);
+        boolean hoe = cropWork || (block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.HOE_MINEABLE));
         if (axe) return switch (tier) {
             case 0 -> Items.WOODEN_AXE; case 1 -> Items.STONE_AXE; case 2 -> Items.GOLDEN_AXE;
             case 3 -> Items.IRON_AXE; default -> Items.DIAMOND_AXE;
