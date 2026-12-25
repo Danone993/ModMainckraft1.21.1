@@ -54,6 +54,14 @@ public final class CollectorManager {
                 zombie -> zombie.getCommandTags().contains("creditmod_collector")
                     && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid()));
             for (ZombieEntity collector : collectors) {
+                String organization = collector.getCommandTags().stream()
+                    .filter(tag -> tag.startsWith("creditmod_collector_org_"))
+                    .map(tag -> tag.substring("creditmod_collector_org_".length()))
+                    .findFirst().orElse(null);
+                if (organization == null || CreditStorage.get(player.getUuid(), organization) == null) {
+                    collector.discard();
+                    continue;
+                }
                 if (collector.getTarget() != player) collector.setTarget(player);
                 algorithmicTraversal(collector, player, world);
             }
