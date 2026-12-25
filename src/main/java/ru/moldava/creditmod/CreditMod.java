@@ -147,6 +147,13 @@ public final class CreditMod implements ModInitializer {
                     return 1;
                 }))
                 .then(CommandManager.literal("status").executes(ctx -> showDebt(ctx.getSource().getPlayerOrThrow())))
+                .then(CommandManager.literal("locate")
+                    .executes(ctx -> locateOrganizations(ctx.getSource().getPlayerOrThrow(), "all"))
+                    .then(CommandManager.literal("mfo").executes(ctx ->
+                        locateOrganizations(ctx.getSource().getPlayerOrThrow(), "mfo")))
+                    .then(CommandManager.literal("bank").executes(ctx ->
+                        locateOrganizations(ctx.getSource().getPlayerOrThrow(), "bank")))
+                )
                 .then(CommandManager.literal("borrow")
                     .then(CommandManager.argument("organization", StringArgumentType.word())
                         .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 576))
@@ -239,6 +246,58 @@ public final class CreditMod implements ModInitializer {
         });
     }
 
+
+    private static int locateOrganizations(ServerPlayerEntity player, String filter) {
+        ServerWorld world = player.getServerWorld();
+        if (world != player.getServer().getOverworld()) {
+            player.sendMessage(Text.literal("§cПоиск банков и МФО доступен только в обычном мире."), false);
+            return 0;
+        }
+        int found = 0;
+        BlockPos spawn = world.getSpawnPos();
+        if ("all".equals(filter) || "bank".equals(filter)) {
+            int[][] offsets = {{0, -1000}, {1000, 0}, {0, 1000}, {-1000, 0}};
+            String[] ids = {"bank_north", "bank_east", "bank_south", "bank_west"};
+            String[] names = {"Северный банк", "Восточный банк", "Южный банк", "Западный банк"};
+            double best = Double.MAX_VALUE;
+            int bestIndex = -1;
+            for (int i = 0; i < offsets.length; i++) {
+                BlockPos pos = CreditStorage.getOrganizationPosition(ids[i]);
+                if (pos == null) pos = spawn.add(offsets[i][0], 0, offsets[i][1]);
+                double distance = player.squaredDistanceTo(pos.getX() + 0.5, player.getY(), pos.getZ() + 0.5);
+                if (distance < best) { best = distance; bestIndex = i; }
+            }
+            if (bestIndex >= 0) {
+                BlockPos pos = CreditStorage.getOrganizationPosition(ids[bestIndex]);
+                if (pos == null) pos = spawn.add(offsets[bestIndex][0], 0, offsets[bestIndex][1]);
+                player.sendMessage(Text.literal("§6Ближайший банк: §e" + names[bestIndex]
+                    + " §7— X: " + pos.getX() + ", Z: " + pos.getZ()
+                    + " §8(примерно " + Math.round(Math.sqrt(best)) + " блоков)."), false);
+                found++;
+            }
+        }
+        if ("all".equals(filter) || "mfo".equals(filter)) {
+            BlockPos nearest = null;
+            String nearestId = null;
+            double best = Double.MAX_VALUE;
+            for (String id : ORGANIZATIONS) {
+                if (!id.startsWith("mfo_")) continue;
+                BlockPos pos = CreditStorage.getOrganizationPosition(id);
+                if (pos == null) continue;
+                double distance = player.squaredDistanceTo(pos.getX() + 0.5, player.getY(), pos.getZ() + 0.5);
+                if (distance < best) { best = distance; nearest = pos; nearestId = id; }
+            }
+            if (nearest != null) {
+                player.sendMessage(Text.literal("§aБлижайшее МФО: §e" + nearestId
+                    + " §7— X: " + nearest.getX() + ", Z: " + nearest.getZ()
+                    + " §8(примерно " + Math.round(Math.sqrt(best)) + " блоков)."), false);
+                found++;
+            } else {
+                player.sendMessage(Text.literal("§eКоординаты МФО ещё не сохранены. Исследуй подходящий биом: после генерации его координаты появятся в поиске."), false);
+            }
+        }
+        return found;
+    }
 
     private static int spawnBanker(ServerPlayerEntity player, String organization, boolean bank) {
         if (!ORGANIZATIONS.contains(organization) || bank != organization.startsWith("bank_")) {
@@ -535,7 +594,9 @@ public final class CreditMod implements ModInitializer {
         villager.setPersistent();
         villager.addCommandTag(bank ? "creditmod_bank" : "creditmod_mfo");
         villager.addCommandTag("creditmod_org_" + organization);
-        return world.spawnEntity(villager);
+        boolean spawned = world.spawnEntity(villager);
+        if (spawned) CreditStorage.setOrganizationPosition(organization, surface);
+        return spawned;
     }
 
     /**
