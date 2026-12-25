@@ -39,7 +39,10 @@ public final class CreditModClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openDebtsKey.wasPressed()) {
-                if (client.player != null && client.getNetworkHandler() != null) {
+                // Never replace an active vanilla screen (command block, chat,
+                // inventory, signs, etc.) when the shortcut is pressed.
+                if (client.player != null && client.getNetworkHandler() != null
+                    && client.currentScreen == null) {
                     client.setScreen(new CreditScreen());
                 }
             }
