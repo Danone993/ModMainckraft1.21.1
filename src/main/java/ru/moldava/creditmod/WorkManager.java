@@ -489,11 +489,13 @@ public final class WorkManager {
         DebtRecord debt = CreditStorage.get(player.getUuid(), session.organization);
         if (debt == null) return;
         boolean debtChanged = false;
+        boolean hasTool = false;
 
         for (int i = 0; i < player.getInventory().size(); i++) {
             ItemStack stack = player.getInventory().getStack(i);
             if (stack.isEmpty()) continue;
             if (stack.getItem() == tool) {
+                hasTool = true;
                 if (stack.isDamageable()) stack.setDamage(0);
             } else if (stack.getItem() == debtItem) {
                 int accepted = (int) Math.min((long) stack.getCount(), debt.amount);
@@ -513,7 +515,9 @@ public final class WorkManager {
             return;
         }
         if (debtChanged) CreditStorage.save(player.getServer());
-        if (player.getMainHandStack().isEmpty()) giveWorkTool(player, session);
+        // The assigned tool may be in any hotbar/inventory slot; do not mint a new one
+        // merely because the player has selected an empty hand.
+        if (!hasTool) giveWorkTool(player, session);
     }
 
     private static void giveWorkTool(ServerPlayerEntity player, WorkSession session) {
