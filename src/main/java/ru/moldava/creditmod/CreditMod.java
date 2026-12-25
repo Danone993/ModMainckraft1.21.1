@@ -423,8 +423,10 @@ public final class CreditMod implements ModInitializer {
             for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
                 if (player.getServerWorld() != world || player.squaredDistanceTo(
                     target.getX() + 0.5, player.getY(), target.getZ() + 0.5) > 96 * 96) continue;
-                if (!hasOrganizationNpc(world, bankIds[i], target, 128)) {
-                    spawnOrganizationNpc(world, target, bankIds[i], true);
+                if (!CreditStorage.isOrganizationGenerated(bankIds[i])
+                    && spawnOrganizationNpc(world, target, bankIds[i], true)) {
+                    CreditStorage.markOrganizationGenerated(bankIds[i]);
+                    CreditStorage.save(server);
                 }
                 break;
             }
@@ -441,8 +443,10 @@ public final class CreditMod implements ModInitializer {
             int cellZ = Math.floorDiv(playerPos.getZ(), 250) * 250 + 125;
             BlockPos cell = new BlockPos(cellX, playerPos.getY(), cellZ);
             if (player.squaredDistanceTo(cellX + 0.5, player.getY(), cellZ + 0.5) > 64 * 64) continue;
-            if (!hasOrganizationNpc(world, mfoId, playerPos, 4096)) {
-                spawnOrganizationNpc(world, cell, mfoId, false);
+            if (!CreditStorage.isOrganizationGenerated(mfoId)
+                && spawnOrganizationNpc(world, cell, mfoId, false)) {
+                CreditStorage.markOrganizationGenerated(mfoId);
+                CreditStorage.save(server);
             }
         }
     }
@@ -465,17 +469,17 @@ public final class CreditMod implements ModInitializer {
             villager -> villager.getCommandTags().contains("creditmod_org_" + organization)).isEmpty();
     }
 
-    private static void spawnOrganizationNpc(ServerWorld world, BlockPos approximate, String organization, boolean bank) {
+    private static boolean spawnOrganizationNpc(ServerWorld world, BlockPos approximate, String organization, boolean bank) {
         BlockPos surface = world.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, approximate);
         VillagerEntity villager = EntityType.VILLAGER.create(world);
-        if (villager == null) return;
+        if (villager == null) return false;
         villager.refreshPositionAndAngles(surface.getX() + 0.5, surface.getY(), surface.getZ() + 0.5, 0, 0);
         villager.setCustomName(Text.literal(bank ? "Банкир" : "Микрофинансовый агент"));
         villager.setCustomNameVisible(true);
         villager.setPersistent();
         villager.addCommandTag(bank ? "creditmod_bank" : "creditmod_mfo");
         villager.addCommandTag("creditmod_org_" + organization);
-        world.spawnEntity(villager);
+        return world.spawnEntity(villager);
     }
 
     private static void tick(MinecraftServer server) {
