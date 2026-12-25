@@ -311,6 +311,15 @@ public final class WorkManager {
             }
             world.setBlockState(new BlockPos(cx, FLOOR_Y + 1, cz),
                 Blocks.SPAWNER.getDefaultState(), Block.NOTIFY_ALL);
+            if (session.itemId.equals("minecraft:ink_sac")
+                || session.itemId.equals("minecraft:glow_ink_sac")) {
+                for (int x = -3; x <= 3; x++) {
+                    for (int z = -3; z <= 3; z++) {
+                        world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz + z),
+                            Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
+                    }
+                }
+            }
         }
         refillTargetBlocks(world, session);
         // Interior lighting and a clear spawn pad.
@@ -554,10 +563,24 @@ public final class WorkManager {
         ItemStack held = serverPlayer.getMainHandStack();
         if (held.isEmpty() || !held.isOf(workTool(session))) return false;
         boolean matchingResource = target != null ? state.isOf(target) : crop != null && state.isOf(crop);
-        return matchingResource
-            && Math.abs(pos.getX() - session.plotX) <= plotRadius(session)
+        if (!matchingResource || !meetsRequiredToolTier(held, state)) return false;
+        return Math.abs(pos.getX() - session.plotX) <= plotRadius(session)
             && Math.abs(pos.getZ() - session.plotZ) <= plotRadius(session)
             && pos.getY() > FLOOR_Y && pos.getY() < FLOOR_Y + 8;
+    }
+
+    private static boolean meetsRequiredToolTier(ItemStack held, BlockState state) {
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_DIAMOND_TOOL)) {
+            return held.isOf(Items.DIAMOND_PICKAXE);
+        }
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_IRON_TOOL)) {
+            return held.isOf(Items.IRON_PICKAXE) || held.isOf(Items.DIAMOND_PICKAXE);
+        }
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_STONE_TOOL)) {
+            return held.isOf(Items.STONE_PICKAXE) || held.isOf(Items.GOLDEN_PICKAXE)
+                || held.isOf(Items.IRON_PICKAXE) || held.isOf(Items.DIAMOND_PICKAXE);
+        }
+        return true;
     }
 
     public static synchronized void onBlockBroken(World world, Entity player, BlockPos pos, BlockState state) {
