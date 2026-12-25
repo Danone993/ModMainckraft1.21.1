@@ -1,50 +1,158 @@
 package ru.moldava.creditmod;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.minecraft.command.argument.ItemStackArgumentType;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.text.Text;
 import net.minecraft.server.command.CommandManager;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 
 public final class CreditMod implements ModInitializer {
     public static final String MOD_ID = "creditmod";
     private static long phaseTicks = 0;
     private static long totalTicks = 0;
     private static boolean day = true;
-    private static long dayNumber = 1;
 
     @Override
     public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTED.register(CreditStorage::load);
+        ServerLifecycleEvents.SERVER_STOPPING.register(CreditStorage::save);
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(CommandManager.literal("credit")
                 .then(CommandManager.literal("time").executes(ctx -> {
                     long left = (day ? 12000L : 6000L) - phaseTicks;
                     ctx.getSource().sendFeedback(() -> Text.literal(
-                        "§6Credit Mod §7| Игровой день: §e" + dayNumber +
+                        "§6Credit Mod §7| Игровой день: §e" + CreditStorage.getDayNumber() +
                         " §7| Фаза: " + (day ? "§eдень" : "§9ночь") +
                         " §7| До смены: §f" + (left / 20) + " сек."
                     ), false);
                     return 1;
                 }))
+                .then(CommandManager.literal("status").executes(ctx -> showDebt(ctx.getSource().getPlayerOrThrow())))
+                .then(CommandManager.literal("borrow")
+                    .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 64))
+                        .executes(ctx -> borrow(ctx.getSource().getPlayerOrThrow(),
+                            IntegerArgumentType.getInteger(ctx, "amount")))))
+                .then(CommandManager.literal("repay")
+                    .then(CommandManager.argument("amount", IntegerArgumentType.integer(1, 2147483647))
+                        .executes(ctx -> repay(ctx.getSource().getPlayerOrThrow(),
+                            IntegerArgumentType.getInteger(ctx, "amount")))))
                 .then(CommandManager.literal("help").executes(ctx -> {
                     ctx.getSource().sendFeedback(() -> Text.literal(
                         "§6Credit Mod §7— ранняя версия\n" +
                         "/credit time — игровое время\n" +
-                        "Клавиша J — окно долгов (пока заглушка)."
+                        "/credit borrow <количество> — взять предметный займ (предмет должен быть в руке)\n" +
+                        "/credit repay <количество> — погасить долг предметами того же типа\n" +
+                        "/credit status — посмотреть долг"
                     ), false);
                     return 1;
                 }))
-            )
-        );
+            );
+        });
+    }
+
+    private static int showDebt(ServerPlayerEntity player) {
+        DebtRecord debt = CreditStorage.get(player.getUuid());
+        if (debt == null) {
+            player.sendMessage(Text.literal("§aУ тебя нет активного займа."), false);
+            return 1;
+        }
+        player.sendMessage(Text.literal("§6Твой долг: §e" + debt.amount + " §f" + debt.itemId +
+            " §7(изначально: " + debt.principal + ", начисление: +100% за игровые сутки)."), false);
+        return 1;
+    }
+
+    private static int borrow(ServerPlayerEntity player, int amount) {
+        if (CreditStorage.get(player.getUuid()) != null) {
+            player.sendMessage(Text.literal("§cСначала полностью погаси текущий займ."), false);
+            return 0;
+        }
+        ItemStack held = player.getMainHandStack();
+        if (held.isEmpty()) {
+            player.sendMessage(Text.literal("§cВозьми в основную руку предмет, который хочешь занять."), false);
+            return 0;
+        }
+        int limit = Math.max(1, held.getMaxCount() / 4);
+        if (amount > limit) {
+            player.sendMessage(Text.literal("§cДля этого предмета лимит займа: " + limit + " шт. (25% максимального стака)."), false);
+            return 0;
+        }
+        ItemStack loanItems = new ItemStack(held.getItem(), amount);
+        player.getInventory().insertStack(loanItems);
+        if (!loanItems.isEmpty()) {
+            int inserted = amount - loanItems.getCount();
+            if (inserted > 0) removeItems(player, Registries.ITEM.getId(held.getItem()).toString(), inserted);
+            player.sendMessage(Text.literal("§cВ инвентаре недостаточно места для займа."), false);
+            return 0;
+        }
+        String itemId = Registries.ITEM.getId(held.getItem()).toString();
+        long day = CreditStorage.getDayNumber();
+        CreditStorage.put(player.getUuid(), new DebtRecord(itemId, amount, amount, day));
+        CreditStorage.save(player.getServer());
+        player.sendMessage(Text.literal("§aЗайм оформлен: §e" + amount + " §f" + itemId +
+            "§a. Погашай предметами того же типа. Проценты: +100% за игровые сутки."), false);
+        return 1;
+    }
+
+    private static int repay(ServerPlayerEntity player, int amount) {
+        DebtRecord debt = CreditStorage.get(player.getUuid());
+        if (debt == null) {
+            player.sendMessage(Text.literal("§aУ тебя нет активного займа."), false);
+            return 0;
+        }
+        if (amount > debt.amount) {
+            player.sendMessage(Text.literal("§cНельзя внести больше текущего долга (" + debt.amount + ")."), false);
+            return 0;
+        }
+        int removed = removeItems(player, debt.itemId, amount);
+        if (removed != amount) {
+            player.sendMessage(Text.literal("§cНе хватает предметов для погашения. Нужно: " + amount +
+                ", найдено: " + removed + " (" + debt.itemId + ")."), false);
+            return 0;
+        }
+        debt.amount -= amount;
+        if (debt.amount == 0) {
+            CreditStorage.remove(player.getUuid());
+            player.sendMessage(Text.literal("§aЗайм полностью погашен. Новых долгов нет."), false);
+        } else {
+            player.sendMessage(Text.literal("§aВнесено: " + amount + ". Остаток долга: §e" + debt.amount), false);
+        }
+        CreditStorage.save(player.getServer());
+        return 1;
+    }
+
+    private static int removeItems(ServerPlayerEntity player, String itemId, int requested) {
+        Identifier id = Identifier.tryParse(itemId);
+        if (id == null) return 0;
+        Item target = Registries.ITEM.get(id);
+        if (target == Items.AIR) return 0;
+        int remaining = requested;
+        for (int slot = 0; slot < player.getInventory().size() && remaining > 0; slot++) {
+            ItemStack stack = player.getInventory().getStack(slot);
+            if (!stack.isEmpty() && stack.getItem() == target) {
+                int take = Math.min(remaining, stack.getCount());
+                stack.decrement(take);
+                remaining -= take;
+            }
+        }
+        player.getInventory().markDirty();
+        return requested - remaining;
     }
 
     private static void tick(MinecraftServer server) {
         phaseTicks++;
         totalTicks++;
-        // 10 minutes of day + 5 minutes of night, based on real server ticks.
-        // Scale vanilla world time so the visible sun follows the custom cycle.
         if (totalTicks % 3 == 0) {
             server.getOverworld().setTimeOfDay(server.getOverworld().getTimeOfDay() + 4);
         } else {
@@ -59,8 +167,16 @@ public final class CreditMod implements ModInitializer {
                 server.getPlayerManager().broadcast(Text.literal("§9Наступила ночь."), false);
             } else {
                 day = true;
-                dayNumber++;
-                server.getPlayerManager().broadcast(Text.literal("§eНаступил новый игровой день: " + dayNumber), false);
+                CreditStorage.nextDay();
+                CreditStorage.save(server);
+                server.getPlayerManager().broadcast(Text.literal("§eНаступил новый игровой день: " +
+                    CreditStorage.getDayNumber() + ". Проценты по займам начислены."), false);
+                for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                    DebtRecord debt = CreditStorage.get(player.getUuid());
+                    if (debt != null) {
+                        player.sendMessage(Text.literal("§cТвой долг вырос до " + debt.amount + " " + debt.itemId + "."), false);
+                    }
+                }
             }
         }
     }
