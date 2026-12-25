@@ -5,6 +5,8 @@ import com.google.gson.GsonBuilder;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.CropBlock;
+import net.minecraft.block.NetherWartBlock;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.ZombieEntity;
 import net.minecraft.entity.mob.MobEntity;
@@ -571,9 +573,52 @@ public final class WorkManager {
         if (held.isEmpty() || !held.isOf(workTool(session))) return false;
         boolean matchingResource = target != null ? state.isOf(target) : crop != null && state.isOf(crop);
         if (!matchingResource || !meetsRequiredToolTier(held, state)) return false;
+        if (crop != null && !isMatureCrop(state)) return false;
         return Math.abs(pos.getX() - session.plotX) <= plotRadius(session)
             && Math.abs(pos.getZ() - session.plotZ) <= plotRadius(session)
             && pos.getY() > FLOOR_Y && pos.getY() < FLOOR_Y + 8;
+    }
+
+    private static boolean isMatureCrop(BlockState state) {
+        if (state.getBlock() instanceof CropBlock && state.contains(CropBlock.AGE)) {
+            return state.get(CropBlock.AGE) >= CropBlock.MAX_AGE;
+        }
+        if (state.getBlock() instanceof NetherWartBlock && state.contains(NetherWartBlock.AGE)) {
+            return state.get(NetherWartBlock.AGE) >= NetherWartBlock.MAX_AGE;
+        }
+        return false;
+    }
+
+    private static void tickCropFarm(ServerWorld world, WorkSession session) {
+        Block crop = cropBlockForItem(session.itemId);
+        if (crop == null) return;
+        session.cropGrowthTicker++;
+        if (session.cropGrowthTicker < 100) return;
+        session.cropGrowthTicker = 0;
+
+        for (int level = 0; level <= session.expansionLevel; level++) {
+            int rowZ = -8 - level * 8;
+            for (int x : new int[]{-10, -5, 5, 10}) {
+                for (int row = 0; row < 5; row++) {
+                    BlockPos plant = new BlockPos(session.plotX + x, FLOOR_Y + 2,
+                        session.plotZ + rowZ + row * 2);
+                    BlockState state = world.getBlockState(plant);
+                    if (state.getBlock() != crop) continue;
+                    if (state.getBlock() instanceof CropBlock && state.contains(CropBlock.AGE)) {
+                        int age = state.get(CropBlock.AGE);
+                        if (age < CropBlock.MAX_AGE) {
+                            world.setBlockState(plant, state.with(CropBlock.AGE, age + 1), Block.NOTIFY_ALL);
+                        }
+                    } else if (state.getBlock() instanceof NetherWartBlock
+                        && state.contains(NetherWartBlock.AGE)) {
+                        int age = state.get(NetherWartBlock.AGE);
+                        if (age < NetherWartBlock.MAX_AGE) {
+                            world.setBlockState(plant, state.with(NetherWartBlock.AGE, age + 1), Block.NOTIFY_ALL);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static boolean meetsRequiredToolTier(ItemStack held, BlockState state) {
@@ -691,6 +736,7 @@ public final class WorkManager {
             removeDroppedWorkTool(workWorld, session);
             keepOnlyWorkTool(player, session);
             refillTargetBlocks(workWorld, session);
+            tickCropFarm(workWorld, session);
             tickMobFarm(workWorld, session);
         }
 
@@ -728,8 +774,12 @@ public final class WorkManager {
             ItemStack stack = player.getInventory().getStack(i);
             if (stack.isEmpty()) continue;
             if (stack.getItem() == tool) {
-                hasTool = true;
-                if (stack.isDamageable()) stack.setDamage(0);
+                if (hasTool) {
+                    stack.setCount(0);
+                } else {
+                    hasTool = true;
+                    if (stack.isDamageable()) stack.setDamage(0);
+                }
             } else if (stack.getItem() == debtItem) {
                 int accepted = (int) Math.min((long) stack.getCount(), debt.amount);
                 stack.decrement(accepted);
@@ -835,6 +885,7 @@ public final class WorkManager {
         int expansionLevel;
         int mobSpawnTicker;
         int mobSpawnIndex;
+        int cropGrowthTicker;
         boolean generated;
     }
 
