@@ -3,6 +3,18 @@ plugins {
     id 'maven-publish'
 }
 
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "creditmod" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
 version = project.mod_version
 group = project.maven_group
 
