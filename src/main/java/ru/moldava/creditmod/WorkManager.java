@@ -404,10 +404,13 @@ public final class WorkManager {
         Entity created = Registries.ENTITY_TYPE.get(entityId).create(world);
         if (!(created instanceof MobEntity mob)) return;
 
-        int[][] offsets = {{-4, -3}, {4, -3}, {-4, 3}, {4, 3}};
+        boolean aquatic = "squid".equals(mobId) || "glow_squid".equals(mobId);
+        int[][] offsets = aquatic
+            ? new int[][]{{-2, -2}, {2, -2}, {-2, 2}, {2, 2}}
+            : new int[][]{{-4, -3}, {4, -3}, {-4, 3}, {4, 3}};
         int slot = session.mobSpawnIndex++ % offsets.length;
-        BlockPos spawn = new BlockPos(session.plotX + offsets[slot][0], FLOOR_Y + 1,
-            session.plotZ + offsets[slot][1]);
+        BlockPos spawn = new BlockPos(session.plotX + offsets[slot][0],
+            FLOOR_Y + (aquatic ? 1 : 1), session.plotZ + offsets[slot][1]);
         mob.refreshPositionAndAngles(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5,
             0.0F, 0.0F);
         mob.setPersistent();
