@@ -61,7 +61,10 @@ public final class CreditMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
 
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
-            if (entity instanceof ServerPlayerEntity player) WorkManager.prepareDeath(player, source);
+            if (entity instanceof ServerPlayerEntity player) {
+                if (!WorkManager.allowDeath(player)) return false;
+                WorkManager.prepareDeath(player, source);
+            }
             return true;
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
