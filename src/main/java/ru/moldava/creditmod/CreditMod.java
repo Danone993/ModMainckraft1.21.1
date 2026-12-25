@@ -331,6 +331,10 @@ public final class CreditMod implements ModInitializer {
     }
 
     private static int borrow(ServerPlayerEntity player, String organization, int amount) {
+        if (WorkManager.isWorking(player.getUuid())) {
+            player.sendMessage(Text.literal("§cНовые займы недоступны во время принудительной отработки."), false);
+            return 0;
+        }
         if (!isKnownOrganization(organization)) {
             player.sendMessage(Text.literal("§cНеизвестная организация. Используй /credit help."), false);
             return 0;
