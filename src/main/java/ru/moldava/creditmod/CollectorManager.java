@@ -1,5 +1,6 @@
 package ru.moldava.creditmod;
 
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.mob.ZombieEntity;
@@ -13,6 +14,9 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Heightmap;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class CollectorManager {
     private static final String[] TITLES = {
@@ -20,10 +24,14 @@ public final class CollectorManager {
         "Взыскатель III — Старший", "Взыскатель IV — Куратор",
         "Взыскатель V — Руководитель"
     };
+    private static final Map<UUID, Integer> BRIDGE_BLOCKS = new ConcurrentHashMap<>();
+    private static int algorithmTicks;
 
     private CollectorManager() {}
 
     public static void tick(MinecraftServer server) {
+        if (++algorithmTicks % 10 != 0) return;
+
         long day = CreditStorage.getDayNumber();
         boolean changed = false;
 
@@ -39,9 +47,65 @@ public final class CollectorManager {
                     changed = true;
                 }
             }
+
+            ServerWorld world = player.getServerWorld();
+            List<ZombieEntity> collectors = world.getEntitiesByClass(ZombieEntity.class,
+                player.getBoundingBox().expand(28.0),
+                zombie -> zombie.getCommandTags().contains("creditmod_collector")
+                    && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid()));
+            for (ZombieEntity collector : collectors) {
+                if (collector.getTarget() != player) collector.setTarget(player);
+                algorithmicTraversal(collector, player, world);
+            }
         }
 
+        BRIDGE_BLOCKS.keySet().removeIf(uuid -> server.getWorlds().stream()
+            .noneMatch(world -> world.getEntity(uuid) instanceof ZombieEntity));
         if (changed) CreditStorage.save(server);
+    }
+
+    private static void algorithmicTraversal(ZombieEntity zombie, ServerPlayerEntity target, ServerWorld world) {
+        int stage = stageFromTags(zombie);
+        if (stage < 4 || zombie.age % 40 != 0) return;
+        int placed = BRIDGE_BLOCKS.getOrDefault(zombie.getUuid(), 0);
+        if (placed >= (stage == 4 ? 6 : 12)) return;
+
+        double dx = target.getX() - zombie.getX();
+        double dz = target.getZ() - zombie.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.001) return;
+        int stepX = Math.abs(dx / length) > 0.35 ? (int) Math.signum(dx) : 0;
+        int stepZ = Math.abs(dz / length) > 0.35 ? (int) Math.signum(dz) : 0;
+        if (stepX == 0 && stepZ == 0) return;
+
+        BlockPos front = zombie.getBlockPos().add(stepX, 0, stepZ);
+        BlockPos feet = front.down();
+        if (world.isOutOfHeightLimit(feet) || !world.isChunkLoaded(feet)) return;
+
+        // A small, bounded bridge/step algorithm: it only fills an empty gap
+        // or adds one step against a low wall. It never replaces existing blocks.
+        if (world.getBlockState(front).isAir() && world.getBlockState(feet).isAir()
+            && world.getBlockState(front.up()).isAir()) {
+            if (world.setBlockState(feet, Blocks.COBBLESTONE.getDefaultState(), 3)) {
+                BRIDGE_BLOCKS.put(zombie.getUuid(), placed + 1);
+            }
+        } else if (!world.getBlockState(front).isAir()
+            && world.getBlockState(front.up()).isAir()
+            && world.getBlockState(front.up(2)).isAir()) {
+            if (world.setBlockState(front.up(), Blocks.COBBLESTONE.getDefaultState(), 3)) {
+                BRIDGE_BLOCKS.put(zombie.getUuid(), placed + 1);
+            }
+        }
+    }
+
+    private static int stageFromTags(ZombieEntity zombie) {
+        for (String tag : zombie.getCommandTags()) {
+            if (tag.startsWith("creditmod_collector_stage_")) {
+                try { return Integer.parseInt(tag.substring("creditmod_collector_stage_".length())); }
+                catch (NumberFormatException ignored) { return 0; }
+            }
+        }
+        return 0;
     }
 
     private static int stageFor(DebtRecord debt, long day) {
