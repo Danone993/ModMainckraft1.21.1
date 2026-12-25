@@ -366,8 +366,8 @@ public final class CreditMod implements ModInitializer {
             return 0;
         }
         String requestedItemId = Registries.ITEM.getId(held.getItem()).toString();
-        if (!(held.getItem() instanceof BlockItem) && !WorkManager.supportsMobDropItem(requestedItemId)) {
-            player.sendMessage(Text.literal("§cЭтот предмет нельзя взять в долг: доступны строительные блоки и поддерживаемые ресурсы мобов (кости, нить, порох, кожа и другие)." ), false);
+        if (!(held.getItem() instanceof BlockItem) && !WorkManager.supportsNonBlockWorkItem(requestedItemId)) {
+            player.sendMessage(Text.literal("§cЭтот предмет нельзя взять в долг: доступны строительные блоки, поддерживаемые ресурсы мобов и сельскохозяйственные культуры." ), false);
             return 0;
         }
         boolean bank = organization.startsWith("bank_");
