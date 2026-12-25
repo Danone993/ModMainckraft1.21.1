@@ -97,6 +97,7 @@ public final class CreditMod implements ModInitializer {
         });
 
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            if (!world.isClient && WorkManager.isWorkWorld(world)) return ActionResult.FAIL;
             if (!world.isClient && hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
                 && player.getMainHandStack().isOf(Items.WOODEN_AXE)) {
                 HomeSelection selection = HOME_SELECTIONS.get(player.getUuid());
@@ -300,16 +301,21 @@ public final class CreditMod implements ModInitializer {
         }
         boolean bank = organization.startsWith("bank_");
         if (!bank && !organization.startsWith("mfo_")) return;
-        boolean nearby = !player.getServerWorld().getEntitiesByClass(VillagerEntity.class,
-            player.getBoundingBox().expand(6.0),
-            villager -> villager.getCommandTags().contains("creditmod_org_" + organization)
-                && villager.getCommandTags().contains(bank ? "creditmod_bank" : "creditmod_mfo")).isEmpty();
-        if (!nearby) {
-            player.sendMessage(Text.literal("§cПодойди к NPC нужной организации, чтобы выполнить операцию."), false);
+        if (!isNearOrganizationNpc(player, organization)) {
+            player.sendMessage(Text.literal("§cПодойди к NPC именно этой организации, чтобы выполнить операцию."), false);
             return;
         }
         if (action == 0) borrow(player, organization, amount);
         else repay(player, organization, amount);
+    }
+
+    private static boolean isNearOrganizationNpc(ServerPlayerEntity player, String organization) {
+        if (!ORGANIZATIONS.contains(organization)) return false;
+        boolean bank = organization.startsWith("bank_");
+        return !player.getServerWorld().getEntitiesByClass(VillagerEntity.class,
+            player.getBoundingBox().expand(6.0),
+            villager -> villager.getCommandTags().contains("creditmod_org_" + organization)
+                && villager.getCommandTags().contains(bank ? "creditmod_bank" : "creditmod_mfo")).isEmpty();
     }
 
     private static int showDebt(ServerPlayerEntity player) {
@@ -337,6 +343,10 @@ public final class CreditMod implements ModInitializer {
         }
         if (!isKnownOrganization(organization)) {
             player.sendMessage(Text.literal("§cНеизвестная организация. Используй /credit help."), false);
+            return 0;
+        }
+        if (!isNearOrganizationNpc(player, organization)) {
+            player.sendMessage(Text.literal("§cОформить займ можно только рядом с NPC именно этой организации."), false);
             return 0;
         }
         if (!CreditStorage.hasHome(player.getUuid())) {
@@ -387,6 +397,10 @@ public final class CreditMod implements ModInitializer {
     private static int repay(ServerPlayerEntity player, String organization, int amount) {
         if (WorkManager.isWorking(player.getUuid())) {
             player.sendMessage(Text.literal("§cОбычное погашение недоступно во время принудительной отработки."), false);
+            return 0;
+        }
+        if (!isNearOrganizationNpc(player, organization)) {
+            player.sendMessage(Text.literal("§cПогасить займ можно только у NPC именно той организации, которой ты должен."), false);
             return 0;
         }
         DebtRecord debt = CreditStorage.get(player.getUuid(), organization);
