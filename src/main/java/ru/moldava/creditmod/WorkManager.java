@@ -7,6 +7,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.AxeItem;
 import net.minecraft.item.HoeItem;
@@ -25,6 +26,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
 
@@ -173,7 +175,7 @@ public final class WorkManager {
         session.itemId = pending.itemId;
         session.principal = pending.principal;
         session.loanSharePercent = pending.loanSharePercent;
-        session.workType = workType(targetBlock(session.itemId));
+        session.workType = workType(session.itemId);
         session.returnDimension = pending.returnDimension;
         session.returnX = pending.returnX;
         session.returnY = pending.returnY;
@@ -245,11 +247,13 @@ public final class WorkManager {
             case "forest" -> Blocks.GRASS_BLOCK.getDefaultState();
             case "field" -> Blocks.DIRT.getDefaultState();
             case "garden" -> Blocks.MOSS_BLOCK.getDefaultState();
+            case "mobfarm" -> Blocks.POLISHED_ANDESITE.getDefaultState();
             default -> Blocks.STONE_BRICKS.getDefaultState();
         };
         BlockState wall = switch (session.workType == null ? "mine" : session.workType) {
             case "forest" -> Blocks.OAK_LOG.getDefaultState();
             case "field", "garden" -> Blocks.OAK_FENCE.getDefaultState();
+            case "mobfarm" -> Blocks.IRON_BARS.getDefaultState();
             default -> Blocks.DEEPSLATE_BRICKS.getDefaultState();
         };
         for (int x = -PLOT_RADIUS; x <= PLOT_RADIUS; x++) {
@@ -282,18 +286,27 @@ public final class WorkManager {
                     Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
             }
         } else if ("forest".equals(session.workType)) {
-            for (int x : new int[]{-11, -6, 6, 11}) {
-                for (int y = 1; y <= 4; y++) {
-                    world.setBlockState(new BlockPos(cx + x, FLOOR_Y + y, cz + 5),
-                        Blocks.OAK_LOG.getDefaultState(), Block.NOTIFY_ALL);
-                }
+            // Decorative saplings and canopy; the debt-bearing trunks are supplied by refillTargetBlocks.
+            for (int x : new int[]{-9, -4, 4, 9}) {
                 for (int dx = -2; dx <= 2; dx++) {
                     for (int dz = -2; dz <= 2; dz++) {
-                        world.setBlockState(new BlockPos(cx + x + dx, FLOOR_Y + 5, cz + 5 + dz),
-                            Blocks.OAK_LEAVES.getDefaultState(), Block.NOTIFY_ALL);
+                        if (Math.abs(dx) + Math.abs(dz) <= 3) {
+                            world.setBlockState(new BlockPos(cx + x + dx, FLOOR_Y + 5, cz + 5 + dz),
+                                Blocks.OAK_LEAVES.getDefaultState(), Block.NOTIFY_ALL);
+                        }
                     }
                 }
             }
+        } else if ("mobfarm".equals(session.workType)) {
+            // Spawn floor, iron-bar service pens and a visible central farm marker.
+            for (int x = -6; x <= 6; x++) {
+                world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz - 6),
+                    Blocks.IRON_BARS.getDefaultState(), Block.NOTIFY_ALL);
+                world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz + 6),
+                    Blocks.IRON_BARS.getDefaultState(), Block.NOTIFY_ALL);
+            }
+            world.setBlockState(new BlockPos(cx, FLOOR_Y + 1, cz),
+                Blocks.SPAWNER.getDefaultState(), Block.NOTIFY_ALL);
         }
         refillTargetBlocks(world, session);
         // Interior lighting and a clear spawn pad.
@@ -304,6 +317,71 @@ public final class WorkManager {
             }
         }
         session.generated = true;
+    }
+
+    private static String workType(String itemId) {
+        if (mobTypeForDrop(itemId) != null) return "mobfarm";
+        return workType(targetBlock(itemId));
+    }
+
+    /** Mob drops supported as loan goods and produced by a matching, bounded farm. */
+    public static boolean supportsMobDropItem(String itemId) {
+        return mobTypeForDrop(itemId) != null;
+    }
+
+    private static String mobTypeForDrop(String itemId) {
+        if (itemId == null) return null;
+        return switch (itemId) {
+            case "minecraft:rotten_flesh" -> "zombie";
+            case "minecraft:bone", "minecraft:arrow" -> "skeleton";
+            case "minecraft:string", "minecraft:spider_eye" -> "spider";
+            case "minecraft:gunpowder" -> "creeper";
+            case "minecraft:ender_pearl" -> "enderman";
+            case "minecraft:slime_ball" -> "slime";
+            case "minecraft:leather", "minecraft:beef" -> "cow";
+            case "minecraft:porkchop" -> "pig";
+            case "minecraft:feather", "minecraft:chicken" -> "chicken";
+            case "minecraft:mutton" -> "sheep";
+            case "minecraft:rabbit", "minecraft:rabbit_hide", "minecraft:rabbit_foot" -> "rabbit";
+            case "minecraft:ink_sac" -> "squid";
+            case "minecraft:glow_ink_sac" -> "glow_squid";
+            default -> null;
+        };
+    }
+
+    private static void tickMobFarm(ServerWorld world, WorkSession session) {
+        if (!"mobfarm".equals(session.workType)) return;
+        session.mobSpawnTicker++;
+        if (session.mobSpawnTicker < 80) return;
+        session.mobSpawnTicker = 0;
+
+        Box area = new Box(
+            session.plotX - 10, FLOOR_Y + 1, session.plotZ - 10,
+            session.plotX + 11, FLOOR_Y + 6, session.plotZ + 11);
+        String tag = "creditmod_work_mob_" + session.itemId.replace(':', '_');
+        long living = world.getEntitiesByClass(MobEntity.class, area,
+            mob -> mob.getCommandTags().contains(tag)).size();
+        if (living >= 4) return;
+
+        String mobId = mobTypeForDrop(session.itemId);
+        if (mobId == null) return;
+        Identifier entityId = Identifier.of("minecraft", mobId);
+        Entity created = Registries.ENTITY_TYPE.get(entityId).create(world);
+        if (!(created instanceof MobEntity mob)) return;
+
+        int[][] offsets = {{-4, -3}, {4, -3}, {-4, 3}, {4, 3}};
+        int slot = (int) (session.mobSpawnTicker % offsets.length);
+        BlockPos spawn = new BlockPos(session.plotX + offsets[slot][0], FLOOR_Y + 1,
+            session.plotZ + offsets[slot][1]);
+        mob.refreshPositionAndAngles(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5,
+            0.0F, 0.0F);
+        mob.setPersistent();
+        mob.setCanPickUpLoot(false);
+        mob.addCommandTag("creditmod_work_mob");
+        mob.addCommandTag(tag);
+        mob.setCustomName(Text.literal("Рабочий ресурс"));
+        mob.setCustomNameVisible(false);
+        world.spawnEntity(mob);
     }
 
     private static String workType(Block block) {
@@ -331,12 +409,14 @@ public final class WorkManager {
         BlockState wall = switch (session.workType == null ? "mine" : session.workType) {
             case "forest" -> Blocks.OAK_LOG.getDefaultState();
             case "field", "garden" -> Blocks.OAK_FENCE.getDefaultState();
+            case "mobfarm" -> Blocks.IRON_BARS.getDefaultState();
             default -> Blocks.DEEPSLATE_BRICKS.getDefaultState();
         };
         BlockState floor = switch (session.workType == null ? "mine" : session.workType) {
             case "forest" -> Blocks.GRASS_BLOCK.getDefaultState();
             case "field" -> Blocks.DIRT.getDefaultState();
             case "garden" -> Blocks.MOSS_BLOCK.getDefaultState();
+            case "mobfarm" -> Blocks.POLISHED_ANDESITE.getDefaultState();
             default -> Blocks.STONE_BRICKS.getDefaultState();
         };
         while (session.expansionLevel < desired) {
@@ -376,11 +456,23 @@ public final class WorkManager {
         for (int level = 0; level <= session.expansionLevel; level++) {
             if ("forest".equals(session.workType)) {
                 int rowZ = -8 - level * 8;
-                for (int x : new int[]{-8, -4, 0, 4, 8}) {
-                    for (int y = 0; y < 3; y++) {
+                for (int x : new int[]{-9, -4, 4, 9}) {
+                    // Tree-shaped debt-bearing trunks: every block cut is credited as one loan item.
+                    for (int y = 0; y < 4; y++) {
                         BlockPos pos = new BlockPos(session.plotX + x, FLOOR_Y + 1 + y,
                             session.plotZ + rowZ);
                         if (world.getBlockState(pos).isAir()) world.setBlockState(pos, state, Block.NOTIFY_ALL);
+                    }
+                    for (int dx = -2; dx <= 2; dx++) {
+                        for (int dz = -2; dz <= 2; dz++) {
+                            if (Math.abs(dx) + Math.abs(dz) <= 3) {
+                                BlockPos leaf = new BlockPos(session.plotX + x + dx, FLOOR_Y + 5,
+                                    session.plotZ + rowZ + dz);
+                                if (world.getBlockState(leaf).isAir()) {
+                                    world.setBlockState(leaf, Blocks.OAK_LEAVES.getDefaultState(), Block.NOTIFY_ALL);
+                                }
+                            }
+                        }
                     }
                 }
             } else if ("field".equals(session.workType) || "garden".equals(session.workType)) {
@@ -470,6 +562,8 @@ public final class WorkManager {
         ServerWorld workWorld = server.getWorld(WORK_DIMENSION);
         if (workWorld == null) return;
         workWorld.getGameRules().get(GameRules.DO_TILE_DROPS).set(false, server);
+        workWorld.getGameRules().get(GameRules.DO_MOB_LOOT).set(true, server);
+        workWorld.getGameRules().get(GameRules.MOB_GRIEFING).set(false, server);
 
         Iterator<Map.Entry<String, WorkSession>> iterator = ACTIVE.entrySet().iterator();
         while (iterator.hasNext()) {
@@ -499,6 +593,7 @@ public final class WorkManager {
             expandToLevel(workWorld, session, debt.amount);
             keepOnlyWorkTool(player, session);
             refillTargetBlocks(workWorld, session);
+            tickMobFarm(workWorld, session);
         }
 
         if (++saveTicker >= 200) {
@@ -561,6 +656,10 @@ public final class WorkManager {
             ? (share <= 5 ? 0 : share <= 10 ? 1 : share <= 15 ? 2 : share <= 20 ? 3 : 4)
             : (session.principal <= 5 ? 0 : session.principal <= 10 ? 1
                 : session.principal <= 15 ? 2 : session.principal <= 20 ? 3 : 4);
+        if ("mobfarm".equals(session.workType)) return switch (tier) {
+            case 0 -> Items.WOODEN_SWORD; case 1 -> Items.STONE_SWORD; case 2 -> Items.GOLDEN_SWORD;
+            case 3 -> Items.IRON_SWORD; default -> Items.DIAMOND_SWORD;
+        };
         boolean axe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.AXE_MINEABLE);
         boolean shovel = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.SHOVEL_MINEABLE);
         boolean hoe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.HOE_MINEABLE);
@@ -612,6 +711,7 @@ public final class WorkManager {
         float returnYaw, returnPitch;
         int plotX, plotZ;
         int expansionLevel;
+        int mobSpawnTicker;
         boolean generated;
     }
 
