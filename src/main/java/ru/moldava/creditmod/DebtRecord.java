@@ -10,6 +10,7 @@ public final class DebtRecord {
     public long lastInterestDay;
     public long createdDay;
     public int collectorStage;
+    public long lastCollectorNight;
 
     public DebtRecord() {}
 
