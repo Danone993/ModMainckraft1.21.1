@@ -288,15 +288,14 @@ public final class WorkManager {
         }
 
         if ("garden".equals(session.workType)) {
-            for (int x = -10; x <= 10; x += 5) {
-                for (int z = -8; z <= 8; z++) {
+            for (int x : new int[]{-10, -5, 5, 10}) {
+                for (int z = -8; z <= 8; z += 2) {
                     world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz + z),
                         Blocks.FARMLAND.getDefaultState(), Block.NOTIFY_ALL);
+                    // Each crop row has adjacent water, so farmland stays hydrated.
+                    world.setBlockState(new BlockPos(cx + x + 1, FLOOR_Y + 1, cz + z),
+                        Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
                 }
-            }
-            for (int z = -8; z <= 8; z++) {
-                world.setBlockState(new BlockPos(cx, FLOOR_Y + 1, cz + z),
-                    Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
             }
         } else if ("forest".equals(session.workType)) {
             // Decorative saplings and canopy; the debt-bearing trunks are supplied by refillTargetBlocks.
@@ -493,14 +492,12 @@ public final class WorkManager {
         int rowZ = -8 - level * 8;
         for (int x : new int[]{-10, -5, 5, 10}) {
             for (int row = 0; row < 5; row++) {
+                int z = rowZ + row * 2;
                 BlockPos soil = new BlockPos(session.plotX + x, FLOOR_Y + 1,
-                    session.plotZ + rowZ + row * 2);
+                    session.plotZ + z);
                 world.setBlockState(soil, Blocks.FARMLAND.getDefaultState(), Block.NOTIFY_ALL);
+                world.setBlockState(soil.add(1, 0, 0), Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
             }
-        }
-        for (int z = rowZ; z <= rowZ + 8; z++) {
-            world.setBlockState(new BlockPos(session.plotX, FLOOR_Y + 1, session.plotZ + z),
-                Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
         }
     }
 
