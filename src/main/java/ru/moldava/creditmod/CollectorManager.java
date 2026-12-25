@@ -87,7 +87,14 @@ public final class CollectorManager {
 
     private static void algorithmicTraversal(ZombieEntity zombie, ServerPlayerEntity target, ServerWorld world) {
         int stage = stageFromTags(zombie);
-        if (stage < 2 || zombie.age % 20 != 0) return;
+        if (stage < 2) return;
+
+        // Keep navigation alive if vanilla zombie AI has stalled on an obstacle or a
+        // narrow path. This supplements the custom block/jump routines below.
+        if (zombie.getNavigation().isIdle()) {
+            zombie.getNavigation().startMovingTo(target, stage >= 4 ? 1.20 : 1.0);
+        }
+        if (zombie.age % 10 != 0) return;
 
         double dx = target.getX() - zombie.getX();
         double dz = target.getZ() - zombie.getZ();
@@ -102,11 +109,15 @@ public final class CollectorManager {
         BlockPos feet = front.down();
         if (world.isOutOfHeightLimit(feet) || !world.isChunkLoaded(feet)) return;
 
-        // The highest rank actively jumps when the target is elevated or a step is ahead.
-        // This supplements vanilla navigation; it does not teleport or bypass solid blocks.
-        if (stage >= 5 && (target.getY() > zombie.getY() + 0.6
-            || !world.getBlockState(front).isAir()
-            || !world.getBlockState(head).isAir())) {
+        // Ranks II-IV can hop a one-block step; rank V also jumps toward elevated
+        // targets and attempts jumps more assertively when navigation is obstructed.
+        boolean oneBlockStep = !world.getBlockState(front).isAir()
+            && world.getBlockState(head).isAir()
+            && world.getBlockState(head.up()).isAir();
+        if ((stage >= 2 && oneBlockStep)
+            || (stage >= 4 && target.getY() > zombie.getY() + 0.6)
+            || (stage >= 5 && (!world.getBlockState(front).isAir()
+                || !world.getBlockState(head).isAir()))) {
             zombie.getJumpControl().setActive();
         }
 
