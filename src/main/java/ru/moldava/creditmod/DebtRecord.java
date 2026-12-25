@@ -5,6 +5,7 @@ public final class DebtRecord {
     public String itemId;
     public String kind;
     public long principal;
+    public int loanSharePercent;
     public long amount;
     public long lastInterestDay;
     public long createdDay;
