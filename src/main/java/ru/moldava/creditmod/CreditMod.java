@@ -11,6 +11,9 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.passive.VillagerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.world.Heightmap;
+import net.minecraft.util.math.Box;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -41,6 +44,7 @@ public final class CreditMod implements ModInitializer {
     private static long totalTicks = 0;
     private static boolean day = true;
     private static final Map<UUID, HomeSelection> HOME_SELECTIONS = new HashMap<>();
+    private static long organizationScanTicks = 0;
 
     @Override
     public void onInitialize() {
@@ -389,6 +393,73 @@ public final class CreditMod implements ModInitializer {
         }
         player.getInventory().markDirty();
         return requested - remaining;
+    }
+
+
+    private static void generateNearbyOrganizations(MinecraftServer server) {
+        ServerWorld world = server.getOverworld();
+        BlockPos spawn = world.getSpawnPos();
+        int[][] bankOffsets = {{0, -1000}, {1000, 0}, {0, 1000}, {-1000, 0}};
+        String[] bankIds = {"bank_north", "bank_east", "bank_south", "bank_west"};
+
+        for (int i = 0; i < bankOffsets.length; i++) {
+            BlockPos target = spawn.add(bankOffsets[i][0], 0, bankOffsets[i][1]);
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                if (player.getServerWorld() != world || player.squaredDistanceTo(
+                    target.getX() + 0.5, player.getY(), target.getZ() + 0.5) > 96 * 96) continue;
+                if (!hasOrganizationNpc(world, bankIds[i], target, 128)) {
+                    spawnOrganizationNpc(world, target, bankIds[i], true);
+                }
+                break;
+            }
+        }
+
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            if (player.getServerWorld() != world) continue;
+            BlockPos playerPos = player.getBlockPos();
+            Identifier biomeId = Registries.BIOME.getId(world.getBiome(playerPos).value());
+            String path = biomeId.getPath();
+            String mfoId = mfoForBiome(path);
+            if (mfoId == null) continue;
+            int cellX = Math.floorDiv(playerPos.getX(), 250) * 250 + 125;
+            int cellZ = Math.floorDiv(playerPos.getZ(), 250) * 250 + 125;
+            BlockPos cell = new BlockPos(cellX, playerPos.getY(), cellZ);
+            if (player.squaredDistanceTo(cellX + 0.5, player.getY(), cellZ + 0.5) > 64 * 64) continue;
+            if (!hasOrganizationNpc(world, mfoId, playerPos, 4096)) {
+                spawnOrganizationNpc(world, cell, mfoId, false);
+            }
+        }
+    }
+
+    private static String mfoForBiome(String path) {
+        if (path.contains("desert") || path.contains("badlands")) return "mfo_desert";
+        if (path.contains("taiga")) return "mfo_taiga";
+        if (path.contains("savanna")) return "mfo_savanna";
+        if (path.contains("jungle") || path.contains("bamboo")) return "mfo_jungle";
+        if (path.contains("swamp") || path.contains("mangrove")) return "mfo_swamp";
+        if (path.contains("snow") || path.contains("ice") || path.contains("frozen") || path.contains("grove")) return "mfo_snowy_mountains";
+        if (path.contains("forest") || path.contains("birch") || path.contains("dark_forest")) return "mfo_forest";
+        if (path.contains("plains") || path.contains("meadow") || path.contains("river") || path.contains("beach")) return "mfo_plains";
+        return null;
+    }
+
+    private static boolean hasOrganizationNpc(ServerWorld world, String organization, BlockPos center, int radius) {
+        Box search = new Box(center).expand(radius);
+        return !world.getEntitiesByClass(VillagerEntity.class, search,
+            villager -> villager.getCommandTags().contains("creditmod_org_" + organization)).isEmpty();
+    }
+
+    private static void spawnOrganizationNpc(ServerWorld world, BlockPos approximate, String organization, boolean bank) {
+        BlockPos surface = world.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, approximate);
+        VillagerEntity villager = EntityType.VILLAGER.create(world);
+        if (villager == null) return;
+        villager.refreshPositionAndAngles(surface.getX() + 0.5, surface.getY(), surface.getZ() + 0.5, 0, 0);
+        villager.setCustomName(Text.literal(bank ? "Банкир" : "Микрофинансовый агент"));
+        villager.setCustomNameVisible(true);
+        villager.setPersistent();
+        villager.addCommandTag(bank ? "creditmod_bank" : "creditmod_mfo");
+        villager.addCommandTag("creditmod_org_" + organization);
+        world.spawnEntity(villager);
     }
 
     private static void tick(MinecraftServer server) {
