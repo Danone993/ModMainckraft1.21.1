@@ -59,8 +59,12 @@ public final class CollectorManager {
             }
         }
 
-        BRIDGE_BLOCKS.keySet().removeIf(uuid -> server.getWorlds().stream()
-            .noneMatch(world -> world.getEntity(uuid) instanceof ZombieEntity));
+        BRIDGE_BLOCKS.keySet().removeIf(uuid -> {
+            for (ServerWorld loadedWorld : server.getWorlds()) {
+                if (loadedWorld.getEntity(uuid) instanceof ZombieEntity) return false;
+            }
+            return true;
+        });
         if (changed) CreditStorage.save(server);
     }
 
