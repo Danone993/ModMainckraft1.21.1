@@ -11,7 +11,9 @@ import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -54,16 +56,29 @@ public final class CreditStorage {
         }
     }
 
-    public static synchronized DebtRecord get(UUID playerId) {
-        return DEBTS.get(playerId.toString());
+    private static String key(UUID playerId, String organization) {
+        return playerId + "|" + organization;
     }
 
-    public static synchronized void put(UUID playerId, DebtRecord debt) {
-        DEBTS.put(playerId.toString(), debt);
+    public static synchronized DebtRecord get(UUID playerId, String organization) {
+        return DEBTS.get(key(playerId, organization));
     }
 
-    public static synchronized void remove(UUID playerId) {
-        DEBTS.remove(playerId.toString());
+    public static synchronized List<DebtRecord> getAll(UUID playerId) {
+        List<DebtRecord> result = new ArrayList<>();
+        String prefix = playerId + "|";
+        for (Map.Entry<String, DebtRecord> entry : DEBTS.entrySet()) {
+            if (entry.getKey().startsWith(prefix)) result.add(entry.getValue());
+        }
+        return result;
+    }
+
+    public static synchronized void put(UUID playerId, String organization, DebtRecord debt) {
+        DEBTS.put(key(playerId, organization), debt);
+    }
+
+    public static synchronized void remove(UUID playerId, String organization) {
+        DEBTS.remove(key(playerId, organization));
     }
 
     public static synchronized long getDayNumber() {
@@ -73,8 +88,13 @@ public final class CreditStorage {
     public static synchronized void nextDay() {
         dayNumber++;
         for (DebtRecord debt : DEBTS.values()) {
-            debt.amount = Math.min(Integer.MAX_VALUE, debt.amount * 2L);
-            debt.lastInterestDay = dayNumber;
+            if ("mfo".equals(debt.kind) && dayNumber - debt.lastInterestDay >= 1) {
+                debt.amount = Math.min(Integer.MAX_VALUE, debt.amount * 2L);
+                debt.lastInterestDay = dayNumber;
+            } else if ("bank".equals(debt.kind) && dayNumber - debt.lastInterestDay >= 3) {
+                debt.amount = Math.min(Integer.MAX_VALUE, (debt.amount * 3L + 1L) / 2L);
+                debt.lastInterestDay = dayNumber;
+            }
         }
     }
 
