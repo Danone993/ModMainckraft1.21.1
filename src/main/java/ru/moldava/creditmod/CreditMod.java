@@ -92,9 +92,6 @@ public final class CreditMod implements ModInitializer {
             WorkManager.allowDamage(entity, source));
         PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) ->
             WorkManager.canBreak(world, player, pos, state));
-        PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) ->
-            WorkManager.onBlockBroken(world, player, pos, state));
-
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
             if (!world.isClient && hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
                 && player.getMainHandStack().isOf(Items.WOODEN_AXE)) {
