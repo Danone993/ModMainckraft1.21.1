@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.passive.VillagerEntity;
@@ -55,6 +56,12 @@ public final class CreditMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(CreditStorage::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(CreditStorage::save);
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
+
+        PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
+            if (!world.isClient && player instanceof ServerPlayerEntity serverPlayer) {
+                WorkManager.onBlockBroken(serverPlayer);
+            }
+        });
 
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
             if (!world.isClient && hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
@@ -143,6 +150,16 @@ public final class CreditMod implements ModInitializer {
                         .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
                             spawnBanker(ctx.getSource().getPlayerOrThrow(),
                                 StringArgumentType.getString(ctx, "organization"), true))))
+                )
+                .then(CommandManager.literal("work")
+                    .then(CommandManager.literal("start")
+                        .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
+                            WorkManager.start(ctx.getSource().getPlayerOrThrow(),
+                                StringArgumentType.getString(ctx, "organization")))))
+                    .then(CommandManager.literal("status").executes(ctx ->
+                        WorkManager.status(ctx.getSource().getPlayerOrThrow())))
+                    .then(CommandManager.literal("stop").executes(ctx ->
+                        WorkManager.stop(ctx.getSource().getPlayerOrThrow())))
                 )
                 .then(CommandManager.literal("help").executes(ctx -> {
                     ctx.getSource().sendFeedback(() -> Text.literal(
