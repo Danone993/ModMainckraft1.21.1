@@ -68,6 +68,7 @@ public final class CollectorManager {
             player.getYaw() + 180.0F, 0.0F);
         zombie.setPersistent();
         zombie.setCanPickUpLoot(false);
+        zombie.setCanBreakDoors(stage >= 2);
         zombie.setCustomName(Text.literal(TITLES[stage]));
         zombie.setCustomNameVisible(true);
         zombie.addCommandTag("creditmod_collector");
