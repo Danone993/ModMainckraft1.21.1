@@ -75,7 +75,7 @@ public final class CreditMod implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
             WorkManager.onJoin(handler.getPlayer()));
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
-            WorkManager.allowDamage(entity));
+            WorkManager.allowDamage(entity, source));
         PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) ->
             WorkManager.canBreak(world, player, pos, state));
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) ->
