@@ -151,6 +151,7 @@ public final class WorkManager {
     }
 
     public static synchronized void onJoin(ServerPlayerEntity player) {
+        RECENT_COLLECTOR_HITS.remove(player.getUuid());
         String key = player.getUuid().toString();
         if (PENDING.containsKey(key)) {
             startPending(player);
