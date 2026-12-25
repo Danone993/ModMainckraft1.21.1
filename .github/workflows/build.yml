@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,3 +28,15 @@ jobs:
         with:
           name: creditmod-1.21.1
           path: build/libs/*.jar
+      - name: Publish latest mod download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Credit Mod 0.1.0 — сборка #${{ github.run_number }}
+          body: |
+            Автоматическая сборка Credit Mod для Minecraft Java 1.21.1 (Fabric).
+            Скачай файл creditmod-0.1.0.jar и помести его в папку .minecraft/mods.
+          files: build/libs/creditmod-0.1.0.jar
+          make_latest: true
+          prerelease: false
+          fail_on_unmatched_files: true
