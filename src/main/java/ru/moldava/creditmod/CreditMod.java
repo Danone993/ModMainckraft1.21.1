@@ -5,6 +5,10 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -55,6 +59,21 @@ public final class CreditMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> { CreditStorage.load(server); WorkManager.load(server); });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> { CreditStorage.save(server); WorkManager.save(server); });
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
+
+        ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayerEntity player) WorkManager.prepareDeath(player, source);
+            return true;
+        });
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
+            WorkManager.afterRespawn(newPlayer));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+            WorkManager.onJoin(handler.getPlayer()));
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
+            WorkManager.allowDamage(entity));
+        PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) ->
+            WorkManager.canBreak(world, player, pos, state));
+        PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) ->
+            WorkManager.onBlockBroken(world, player, pos, state));
 
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
             if (!world.isClient && hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
@@ -143,16 +162,6 @@ public final class CreditMod implements ModInitializer {
                         .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
                             spawnBanker(ctx.getSource().getPlayerOrThrow(),
                                 StringArgumentType.getString(ctx, "organization"), true))))
-                )
-                .then(CommandManager.literal("work")
-                    .then(CommandManager.literal("start")
-                        .then(CommandManager.argument("organization", StringArgumentType.word()).executes(ctx ->
-                            WorkManager.start(ctx.getSource().getPlayerOrThrow(),
-                                StringArgumentType.getString(ctx, "organization")))))
-                    .then(CommandManager.literal("status").executes(ctx ->
-                        WorkManager.status(ctx.getSource().getPlayerOrThrow())))
-                    .then(CommandManager.literal("stop").executes(ctx ->
-                        WorkManager.stop(ctx.getSource().getPlayerOrThrow())))
                 )
                 .then(CommandManager.literal("help").executes(ctx -> {
                     ctx.getSource().sendFeedback(() -> Text.literal(
