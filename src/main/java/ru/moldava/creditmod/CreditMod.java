@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.passive.VillagerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -49,6 +50,7 @@ public final class CreditMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        CreditNetworking.registerServer();
         ServerLifecycleEvents.SERVER_STARTED.register(CreditStorage::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(CreditStorage::save);
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
@@ -93,22 +95,14 @@ public final class CreditMod implements ModInitializer {
                 || !(entity instanceof VillagerEntity villager)) {
                 return ActionResult.PASS;
             }
-            if (villager.getCommandTags().contains("creditmod_mfo")) {
-                serverPlayer.sendMessage(Text.literal("§6Микрофинансовая организация\n§fЗайм: до четверти максимального стака предмета.\n"
-                    + "§fПроценты: +100% за игровые сутки.\n"
-                    + "§eВзять: §f/credit borrow " + villager.getCommandTags().stream()
-                        .filter(tag -> tag.startsWith("creditmod_org_")).map(tag -> tag.substring("creditmod_org_".length())).findFirst().orElse("mfo_plains")
-                    + " <количество>\n§eПогасить: §f/credit repay <организация> <количество>"), false);
-                return ActionResult.SUCCESS;
-            }
-            if (villager.getCommandTags().contains("creditmod_bank")) {
+            if (villager.getCommandTags().contains("creditmod_mfo") || villager.getCommandTags().contains("creditmod_bank")) {
                 String organization = villager.getCommandTags().stream()
                     .filter(tag -> tag.startsWith("creditmod_org_"))
-                    .map(tag -> tag.substring("creditmod_org_".length())).findFirst().orElse("bank_north");
-                serverPlayer.sendMessage(Text.literal("§6Банк\n§fКредит: до трёх максимальных стаков предмета.\n"
-                    + "§fПроценты: +50% каждые три игровых дня.\n"
-                    + "§eВзять: §f/credit borrow " + organization + " <количество>\n"
-                    + "§eПогасить: §f/credit repay " + organization + " <количество>"), false);
+                    .map(tag -> tag.substring("creditmod_org_".length()))
+                    .findFirst().orElse(null);
+                if (organization == null) return ActionResult.PASS;
+                boolean bank = villager.getCommandTags().contains("creditmod_bank");
+                ServerPlayNetworking.send(serverPlayer, new CreditNetworking.OpenCreditPayload(organization, bank));
                 return ActionResult.SUCCESS;
             }
             return ActionResult.PASS;
@@ -272,6 +266,27 @@ public final class CreditMod implements ModInitializer {
         private final String name;
         private BlockPos firstCorner;
         private HomeSelection(String name) { this.name = name; }
+    }
+
+
+    public static void handleGuiAction(ServerPlayerEntity player, String organization, int amount, int action) {
+        if (organization == null || !ORGANIZATIONS.contains(organization) || amount < 1 || amount > 576
+            || (action != 0 && action != 1)) {
+            player.sendMessage(Text.literal("§cНекорректный запрос кредитного кабинета."), false);
+            return;
+        }
+        boolean bank = organization.startsWith("bank_");
+        if (!bank && !organization.startsWith("mfo_")) return;
+        boolean nearby = !player.getServerWorld().getEntitiesByClass(VillagerEntity.class,
+            player.getBoundingBox().expand(6.0),
+            villager -> villager.getCommandTags().contains("creditmod_org_" + organization)
+                && villager.getCommandTags().contains(bank ? "creditmod_bank" : "creditmod_mfo")).isEmpty();
+        if (!nearby) {
+            player.sendMessage(Text.literal("§cПодойди к NPC нужной организации, чтобы выполнить операцию."), false);
+            return;
+        }
+        if (action == 0) borrow(player, organization, amount);
+        else repay(player, organization, amount);
     }
 
     private static int showDebt(ServerPlayerEntity player) {
