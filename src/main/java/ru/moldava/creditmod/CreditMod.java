@@ -5,7 +5,6 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.minecraft.command.argument.ItemStackArgumentType;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -115,12 +114,13 @@ public final class CreditMod implements ModInitializer {
             player.sendMessage(Text.literal("§cНельзя внести больше текущего долга (" + debt.amount + ")."), false);
             return 0;
         }
-        int removed = removeItems(player, debt.itemId, amount);
-        if (removed != amount) {
+        int available = countItems(player, debt.itemId);
+        if (available < amount) {
             player.sendMessage(Text.literal("§cНе хватает предметов для погашения. Нужно: " + amount +
-                ", найдено: " + removed + " (" + debt.itemId + ")."), false);
+                ", найдено: " + available + " (" + debt.itemId + ")."), false);
             return 0;
         }
+        removeItems(player, debt.itemId, amount);
         debt.amount -= amount;
         if (debt.amount == 0) {
             CreditStorage.remove(player.getUuid());
@@ -130,6 +130,19 @@ public final class CreditMod implements ModInitializer {
         }
         CreditStorage.save(player.getServer());
         return 1;
+    }
+
+    private static int countItems(ServerPlayerEntity player, String itemId) {
+        Identifier id = Identifier.tryParse(itemId);
+        if (id == null) return 0;
+        Item target = Registries.ITEM.get(id);
+        if (target == Items.AIR) return 0;
+        int count = 0;
+        for (int slot = 0; slot < player.getInventory().size(); slot++) {
+            ItemStack stack = player.getInventory().getStack(slot);
+            if (!stack.isEmpty() && stack.getItem() == target) count += stack.getCount();
+        }
+        return count;
     }
 
     private static int removeItems(ServerPlayerEntity player, String itemId, int requested) {
