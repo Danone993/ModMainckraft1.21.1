@@ -833,6 +833,15 @@ public final class WorkManager {
         player.getInventory().markDirty();
     }
 
+    private static boolean isCandleWorkItem(String itemId) {
+        if (itemId == null) return false;
+        Identifier id = Identifier.tryParse(itemId);
+        if (id == null || !"minecraft".equals(id.getNamespace())) return false;
+        String path = id.getPath();
+        // Vanilla candles and candle cakes are best harvested with an axe.
+        return path.equals("candle") || path.endsWith("_candle") || path.endsWith("_candle_cake");
+    }
+
     private static Item workTool(WorkSession session) {
         Block block = targetBlock(session.itemId);
         int share = session.loanSharePercent;
@@ -845,7 +854,8 @@ public final class WorkManager {
             case 3 -> Items.IRON_SWORD; default -> Items.DIAMOND_SWORD;
         };
         boolean cropWork = cropBlockForItem(session.itemId) != null;
-        boolean axe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.AXE_MINEABLE);
+        boolean axe = (block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.AXE_MINEABLE))
+            || isCandleWorkItem(session.itemId);
         boolean shovel = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.SHOVEL_MINEABLE);
         boolean hoe = cropWork || (block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.HOE_MINEABLE));
         if (axe) return switch (tier) {
