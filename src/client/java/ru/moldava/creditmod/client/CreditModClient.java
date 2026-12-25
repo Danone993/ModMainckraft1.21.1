@@ -22,7 +22,7 @@ public final class CreditModClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openDebtsKey.wasPressed()) {
                 if (client.player != null && client.getNetworkHandler() != null) {
-                    client.getNetworkHandler().sendChatCommand("credit status");
+                    client.setScreen(new CreditScreen());
                 }
             }
         });
