@@ -47,7 +47,7 @@ public final class CreditScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, height / 2 - 98, 0xFFFFFF);
         context.drawCenteredTextWithShadow(textRenderer, Text.literal("Текущие задолженности"),
             width / 2, height / 2 + 42, 0xFFFFFF);
-        String[] lines = summary.split("\\\\n");
+        String[] lines = summary.split("\\n");
         for (int i = 0; i < Math.min(lines.length, 5); i++) {
             context.drawCenteredTextWithShadow(textRenderer, Text.literal(lines[i]),
                 width / 2, height / 2 + 56 + i * 12, 0xAAAAAA);
