@@ -29,28 +29,50 @@ public final class CollectorManager {
 
     private CollectorManager() {}
 
+    private static long lastProcessedNight = Long.MIN_VALUE;
+
     public static void tick(MinecraftServer server) {
         if (++algorithmTicks % 10 != 0) return;
 
         long day = CreditStorage.getDayNumber();
+        boolean night = CreditMod.isNight();
+        boolean newNight = night && lastProcessedNight != day;
         boolean changed = false;
 
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            List<DebtRecord> debts = CreditStorage.getAll(player.getUuid());
-            for (DebtRecord debt : debts) {
-                int stage = stageFor(debt, day);
-                if (stage <= debt.collectorStage || stage == 0) continue;
-                if (spawnCollector(player, debt, stage)) {
-                    debt.collectorStage = stage;
-                    player.sendMessage(Text.literal("§c" + TITLES[stage]
-                        + " §7прибыл по задолженности в организации §e" + debt.organization + "§7."), false);
-                    changed = true;
+        if (newNight) {
+            lastProcessedNight = day;
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                ServerWorld world = player.getServerWorld();
+                List<ZombieEntity> oldCollectors = world.getEntitiesByClass(ZombieEntity.class,
+                    player.getBoundingBox().expand(256.0),
+                    zombie -> zombie.getCommandTags().contains("creditmod_collector")
+                        && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid()));
+                for (ZombieEntity collector : oldCollectors) collector.discard();
+
+                for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
+                    int stage = stageFor(debt, day);
+                    if (stage <= 0) continue;
+                    int groupSize = stage >= 5 ? 3 : 2;
+                    int spawned = 0;
+                    for (int member = 0; member < groupSize; member++) {
+                        if (spawnCollector(player, debt, stage, member)) spawned++;
+                    }
+                    if (spawned > 0) {
+                        debt.collectorStage = Math.max(debt.collectorStage, stage);
+                        debt.lastCollectorNight = day;
+                        changed = true;
+                        player.sendMessage(Text.literal("§c" + TITLES[stage]
+                            + " §7группа из " + spawned + " взыскателей прибыла по задолженности в §e"
+                            + debt.organization + "§7."), false);
+                    }
                 }
             }
+        }
 
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
             ServerWorld world = player.getServerWorld();
             List<ZombieEntity> collectors = world.getEntitiesByClass(ZombieEntity.class,
-                player.getBoundingBox().expand(28.0),
+                player.getBoundingBox().expand(256.0),
                 zombie -> zombie.getCommandTags().contains("creditmod_collector")
                     && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid()));
             for (ZombieEntity collector : collectors) {
@@ -72,7 +94,7 @@ public final class CollectorManager {
 
     private static void algorithmicTraversal(ZombieEntity zombie, ServerPlayerEntity target, ServerWorld world) {
         int stage = stageFromTags(zombie);
-        if (stage < 3 || zombie.age % 20 != 0) return;
+        if (stage < 2 || zombie.age % 20 != 0) return;
 
         double dx = target.getX() - zombie.getX();
         double dz = target.getZ() - zombie.getZ();
@@ -98,6 +120,18 @@ public final class CollectorManager {
         // Stages III-V can clear a narrow, destructible obstruction. Protected blocks,
         // block entities, and very hard blocks are never touched.
         BlockState obstacle = world.getBlockState(front);
+        BlockState doorTop = world.getBlockState(head);
+        if (stage >= 2 && obstacle.getBlock() instanceof net.minecraft.block.DoorBlock) {
+            int doorBreaks = brokenBlocks(zombie);
+            if (doorBreaks < (stage == 2 ? 8 : stage == 3 ? 12 : stage == 4 ? 16 : 24)) {
+                boolean removed = world.breakBlock(front, false, zombie);
+                if (!doorTop.isAir() && doorTop.getBlock() instanceof net.minecraft.block.DoorBlock) {
+                    removed = world.breakBlock(head, false, zombie) || removed;
+                }
+                if (removed) setBrokenBlocks(zombie, doorBreaks + 1);
+                return;
+            }
+        }
         int broken = brokenBlocks(zombie);
         int breakLimit = stage == 3 ? 8 : stage == 4 ? 16 : 24;
         if (!obstacle.isAir() && broken < breakLimit && stage >= 3
@@ -203,10 +237,10 @@ public final class CollectorManager {
         return (int) Math.min(5, age - 1);
     }
 
-    private static boolean spawnCollector(ServerPlayerEntity player, DebtRecord debt, int stage) {
+    private static boolean spawnCollector(ServerPlayerEntity player, DebtRecord debt, int stage, int member) {
         ServerWorld world = player.getServerWorld();
-        int[][] offsets = {{5, 2}, {-5, 2}, {2, 5}, {-2, -5}, {6, -3}};
-        int[] offset = offsets[(stage - 1) % offsets.length];
+        int[][] offsets = {{5, 2}, {-5, 2}, {2, 5}, {-2, -5}, {6, -3}, {-6, -3}};
+        int[] offset = offsets[member % offsets.length];
         BlockPos approximate = player.getBlockPos().add(offset[0], 0, offset[1]);
         BlockPos surface = world.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, approximate);
 
