@@ -24,9 +24,9 @@ public final class CreditNetworking {
             StringBuilder summary = new StringBuilder();
             for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
                 summary.append(debt.organization).append(": ").append(debt.amount)
-                    .append(" × ").append(debt.itemId).append("\\n");
+                    .append(" × ").append(debt.itemId).append('\n');
             }
-            if (summary.isEmpty()) summary.append("Активных займов нет.");
+            if (summary.length() == 0) summary.append("Активных займов нет.");
             ServerPlayNetworking.send(player, new CreditStatusPayload(summary.toString()));
         });
     }
