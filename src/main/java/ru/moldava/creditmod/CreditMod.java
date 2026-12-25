@@ -184,6 +184,7 @@ public final class CreditMod implements ModInitializer {
                         "/credit borrow <организация> <количество> — взять займ\n" +
                         "/credit repay <организация> <количество> — погасить займ\n" +
                         "/credit status — посмотреть все долги\n" +
+                        "/credit locate [mfo|bank] — найти ближайшую организацию\\n" +
                         "Организации: mfo_plains, mfo_forest, mfo_desert, mfo_taiga, mfo_savanna, mfo_jungle, mfo_swamp, mfo_snowy_mountains, bank_north, bank_east, bank_south, bank_west"
                     ), false);
                     return 1;
