@@ -6,6 +6,8 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -14,10 +16,16 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.Identifier;
 
 import java.util.List;
 import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 public final class CreditMod implements ModInitializer {
     public static final String MOD_ID = "creditmod";
@@ -29,12 +37,47 @@ public final class CreditMod implements ModInitializer {
     private static long phaseTicks = 0;
     private static long totalTicks = 0;
     private static boolean day = true;
+    private static final Map<UUID, HomeSelection> HOME_SELECTIONS = new HashMap<>();
 
     @Override
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTED.register(CreditStorage::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(CreditStorage::save);
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
+
+        AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
+            if (!world.isClient && hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
+                && player.getMainHandStack().isOf(Items.WOODEN_AXE)) {
+                HomeSelection selection = HOME_SELECTIONS.get(player.getUuid());
+                if (selection != null) {
+                    if (selection.firstCorner == null) {
+                        selection.firstCorner = pos.toImmutable();
+                        serverPlayer.sendMessage(Text.literal("§aПервая точка дома отмечена: " + formatPos(pos)
+                            + ". Теперь нажми ПКМ деревянным топором по блоку — это будет второй угол."), false);
+                    } else {
+                        serverPlayer.sendMessage(Text.literal("§eПервая точка уже выбрана. Для второй точки используй ПКМ."), false);
+                    }
+                    return ActionResult.SUCCESS;
+                }
+            }
+            return ActionResult.PASS;
+        });
+
+        UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            if (!world.isClient && hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
+                && player.getMainHandStack().isOf(Items.WOODEN_AXE)) {
+                HomeSelection selection = HOME_SELECTIONS.get(player.getUuid());
+                if (selection != null) {
+                    if (selection.firstCorner == null) {
+                        serverPlayer.sendMessage(Text.literal("§cСначала отметь первый угол ЛКМ деревянным топором."), false);
+                    } else {
+                        finishHomeSelection(serverPlayer, world, hit.getBlockPos(), selection);
+                    }
+                    return ActionResult.SUCCESS;
+                }
+            }
+            return ActionResult.PASS;
+        });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(CommandManager.literal("credit")
@@ -72,7 +115,94 @@ public final class CreditMod implements ModInitializer {
                     return 1;
                 }))
             );
+
+            dispatcher.register(CommandManager.literal("homeset")
+                .then(CommandManager.literal("cancel").executes(ctx -> {
+                    ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
+                    HOME_SELECTIONS.remove(player.getUuid());
+                    player.sendMessage(Text.literal("§eВыбор участка отменён."), false);
+                    return 1;
+                }))
+                .then(CommandManager.argument("name", StringArgumentType.word()).executes(ctx -> {
+                    ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
+                    String name = StringArgumentType.getString(ctx, "name");
+                    if (name.length() > 24) {
+                        player.sendMessage(Text.literal("§cНазвание должно быть не длиннее 24 символов."), false);
+                        return 0;
+                    }
+                    HOME_SELECTIONS.put(player.getUuid(), new HomeSelection(name));
+                    player.sendMessage(Text.literal("§6Регистрация дома «" + name + "». §fВозьми деревянный топор: "
+                        + "ЛКМ по первому углу, затем ПКМ по противоположному углу. "
+                        + "Размер участка — не более 257×129×257 блоков. /homeset cancel — отмена."), false);
+                    return 1;
+                }))
+            );
+
+            dispatcher.register(CommandManager.literal("home")
+                .then(CommandManager.literal("list").executes(ctx -> {
+                    ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
+                    List<HomeRecord> homes = CreditStorage.getHomes(player.getUuid());
+                    if (homes.isEmpty()) {
+                        player.sendMessage(Text.literal("§eУ тебя пока нет зарегистрированных домов."), false);
+                    } else {
+                        player.sendMessage(Text.literal("§6Зарегистрированные дома:"), false);
+                        for (HomeRecord home : homes) {
+                            player.sendMessage(Text.literal("§e" + home.name + " §7— " + home.dimension
+                                + " §8[" + home.minX + "," + home.minY + "," + home.minZ + " → "
+                                + home.maxX + "," + home.maxY + "," + home.maxZ + "]"), false);
+                        }
+                    }
+                    return homes.size();
+                }))
+                .then(CommandManager.literal("remove")
+                    .then(CommandManager.argument("name", StringArgumentType.word()).executes(ctx -> {
+                        ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
+                        String name = StringArgumentType.getString(ctx, "name");
+                        boolean removed = CreditStorage.removeHome(player.getUuid(), name);
+                        if (removed) {
+                            CreditStorage.save(player.getServer());
+                            player.sendMessage(Text.literal("§aДом «" + name + "» удалён из реестра."), false);
+                            return 1;
+                        }
+                        player.sendMessage(Text.literal("§cДом с таким названием не найден."), false);
+                        return 0;
+                    }))
+                )
+            );
         });
+    }
+
+    private static String formatPos(BlockPos pos) {
+        return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
+    }
+
+    private static void finishHomeSelection(ServerPlayerEntity player, net.minecraft.world.World world,
+                                            BlockPos secondCorner, HomeSelection selection) {
+        BlockPos first = selection.firstCorner;
+        HomeRecord home = new HomeRecord(selection.name, world.getRegistryKey().getValue().toString(),
+            first.getX(), first.getY(), first.getZ(),
+            secondCorner.getX(), secondCorner.getY(), secondCorner.getZ());
+        if (Math.abs(home.maxX - home.minX) > 256 || Math.abs(home.maxY - home.minY) > 128
+            || Math.abs(home.maxZ - home.minZ) > 256 || home.getVolume() > 4_000_000L) {
+            player.sendMessage(Text.literal("§cУчасток слишком большой. Максимальные размеры: 257×129×257 блоков."), false);
+            return;
+        }
+        if (!CreditStorage.addHome(player.getUuid(), home)) {
+            player.sendMessage(Text.literal("§cДом с таким названием уже зарегистрирован. Выбери другое имя."), false);
+            HOME_SELECTIONS.remove(player.getUuid());
+            return;
+        }
+        HOME_SELECTIONS.remove(player.getUuid());
+        CreditStorage.save(player.getServer());
+        player.sendMessage(Text.literal("§aДом «" + home.name + "» зарегистрирован. "
+            + "Теперь доступно оформление займов. Область: " + formatPos(first) + " → "
+            + formatPos(secondCorner) + "."), false);
+    }
+
+    private static final class HomeSelection {
+        private final String name;
+        private BlockPos firstCorner;
+        private HomeSelection(String name) { this.name = name; }
     }
 
     private static int showDebt(ServerPlayerEntity player) {
@@ -96,6 +226,10 @@ public final class CreditMod implements ModInitializer {
     private static int borrow(ServerPlayerEntity player, String organization, int amount) {
         if (!isKnownOrganization(organization)) {
             player.sendMessage(Text.literal("§cНеизвестная организация. Используй /credit help."), false);
+            return 0;
+        }
+        if (!CreditStorage.hasHome(player.getUuid())) {
+            player.sendMessage(Text.literal("§cСначала зарегистрируй хотя бы один дом: /homeset <название>, затем отметь два угла деревянным топором."), false);
             return 0;
         }
         if (CreditStorage.get(player.getUuid(), organization) != null) {
