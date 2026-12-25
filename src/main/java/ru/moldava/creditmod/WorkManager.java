@@ -2,13 +2,9 @@ package ru.moldava.creditmod;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.minecraft.item.Item;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
 
 import java.io.Reader;
@@ -17,12 +13,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 public final class WorkManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, WorkProgress> ACTIVE = new HashMap<>();
-    private static final int BLOCKS_PER_UNIT = 20;
+    // Work is abstract time-based activity: it never places, breaks, or changes blocks.
+    private static final int TICKS_PER_REPAYMENT = 20 * 60 * 5; // five minutes online
+    private static int saveTicker = 0;
 
     private WorkManager() {}
 
@@ -60,11 +57,11 @@ public final class WorkManager {
             player.sendMessage(Text.literal("§cВ этой организации нет активного долга."), false);
             return 0;
         }
-        String key = player.getUuid().toString();
-        ACTIVE.put(key, new WorkProgress(organization, 0));
+        ACTIVE.put(player.getUuid().toString(), new WorkProgress(organization, 0));
         save(player.getServer());
-        player.sendMessage(Text.literal("§eРабота начата для " + organization
-            + ". Каждые " + BLOCKS_PER_UNIT + " добытых блоков автоматически погашают 1 предмет долга. "
+        player.sendMessage(Text.literal("§eОтработка начата для " + organization
+            + ". Каждые 5 минут активной игры погашается 1 предмет долга. "
+            + "Мир не изменяется: блоки не ломаются и не ставятся. "
             + "Команды: /credit work status, /credit work stop."), false);
         return 1;
     }
@@ -72,63 +69,70 @@ public final class WorkManager {
     public static synchronized int status(ServerPlayerEntity player) {
         WorkProgress work = ACTIVE.get(player.getUuid().toString());
         if (work == null) {
-            player.sendMessage(Text.literal("§7Сейчас ты не выполняешь работы."), false);
+            player.sendMessage(Text.literal("§7Сейчас отработка не активна."), false);
             return 0;
         }
         DebtRecord debt = CreditStorage.get(player.getUuid(), work.organization);
         if (debt == null) {
             ACTIVE.remove(player.getUuid().toString());
             save(player.getServer());
-            player.sendMessage(Text.literal("§aДолг уже погашен; работа завершена."), false);
+            player.sendMessage(Text.literal("§aДолг уже погашен; отработка завершена."), false);
             return 1;
         }
-        player.sendMessage(Text.literal("§6Отработка: §e" + work.organization + "§7 | Прогресс: "
-            + work.blocksTowardUnit + "/" + BLOCKS_PER_UNIT + " блоков до следующего погашения"
-            + " | Остаток долга: " + debt.amount + " " + debt.itemId), false);
+        long seconds = (TICKS_PER_REPAYMENT - work.progressTicks + 19) / 20;
+        player.sendMessage(Text.literal("§6Отработка: §e" + work.organization + "§7 | До следующего погашения: "
+            + seconds + " сек. активной игры | Остаток долга: " + debt.amount + " " + debt.itemId), false);
         return 1;
     }
 
     public static synchronized int stop(ServerPlayerEntity player) {
         WorkProgress removed = ACTIVE.remove(player.getUuid().toString());
         save(player.getServer());
-        player.sendMessage(Text.literal(removed == null ? "§7Работа не была активна."
-            : "§eОтработка приостановлена. Уже погашенный долг сохраняется."), false);
+        player.sendMessage(Text.literal(removed == null ? "§7Отработка не была активна."
+            : "§eОтработка приостановлена. Уже погашенный долг сохранён."), false);
         return 1;
     }
 
-    public static synchronized void onBlockBroken(ServerPlayerEntity player) {
-        WorkProgress work = ACTIVE.get(player.getUuid().toString());
-        if (work == null || player.isSpectator() || player.isCreative()) return;
-        DebtRecord debt = CreditStorage.get(player.getUuid(), work.organization);
-        if (debt == null) {
-            ACTIVE.remove(player.getUuid().toString());
-            save(player.getServer());
-            player.sendMessage(Text.literal("§aДолг полностью погашен. Отработка завершена."), false);
-            return;
-        }
-        work.blocksTowardUnit++;
-        if (work.blocksTowardUnit >= BLOCKS_PER_UNIT) {
-            work.blocksTowardUnit = 0;
-            debt.amount = Math.max(0, debt.amount - 1);
-            if (debt.amount == 0) {
-                CreditStorage.remove(player.getUuid(), work.organization);
+    public static synchronized void tick(MinecraftServer server) {
+        boolean changed = false;
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            WorkProgress work = ACTIVE.get(player.getUuid().toString());
+            if (work == null || player.isSpectator() || player.isCreative()) continue;
+            DebtRecord debt = CreditStorage.get(player.getUuid(), work.organization);
+            if (debt == null) {
                 ACTIVE.remove(player.getUuid().toString());
-                player.sendMessage(Text.literal("§aРабота завершена: долг в " + work.organization + " погашен полностью."), false);
-            } else {
-                player.sendMessage(Text.literal("§aОтработка засчитана: погашен 1 предмет. Остаток: "
-                    + debt.amount + " " + debt.itemId + "."), false);
+                player.sendMessage(Text.literal("§aДолг полностью погашен. Отработка завершена."), false);
+                changed = true;
+                continue;
             }
-            CreditStorage.save(player.getServer());
+            work.progressTicks++;
+            changed = true;
+            if (work.progressTicks >= TICKS_PER_REPAYMENT) {
+                work.progressTicks = 0;
+                debt.amount = Math.max(0, debt.amount - 1);
+                if (debt.amount == 0) {
+                    CreditStorage.remove(player.getUuid(), work.organization);
+                    ACTIVE.remove(player.getUuid().toString());
+                    player.sendMessage(Text.literal("§aОтработка завершена: долг в " + work.organization + " погашен полностью."), false);
+                } else {
+                    player.sendMessage(Text.literal("§aОтработка засчитана: погашен 1 предмет. Остаток: "
+                        + debt.amount + " " + debt.itemId + "."), false);
+                }
+                CreditStorage.save(server);
+            }
         }
-        save(player.getServer());
+        if (changed && ++saveTicker >= 200) {
+            saveTicker = 0;
+            save(server);
+        }
     }
 
     private static final class WorkProgress {
         String organization;
-        int blocksTowardUnit;
-        WorkProgress(String organization, int blocksTowardUnit) {
+        int progressTicks;
+        WorkProgress(String organization, int progressTicks) {
             this.organization = organization;
-            this.blocksTowardUnit = blocksTowardUnit;
+            this.progressTicks = progressTicks;
         }
     }
 
