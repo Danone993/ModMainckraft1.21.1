@@ -31,7 +31,7 @@ public final class CreditModClient implements ClientModInitializer {
                 "key.creditmod.open_debts",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_J,
-                KeyBinding.Category.MISC
+                "key.categories.misc"
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
