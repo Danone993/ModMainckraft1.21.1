@@ -3,9 +3,6 @@ package ru.moldava.creditmod;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.mob.ZombieEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -81,44 +78,39 @@ public final class CollectorManager {
     }
 
     private static void equip(ZombieEntity zombie, int stage) {
-        Item helmet;
-        Item chest;
-        Item legs;
-        Item boots;
-        Item weapon;
-
+        ItemStack helmet;
+        ItemStack chest;
+        ItemStack legs;
+        ItemStack boots;
         switch (stage) {
             case 1 -> {
-                helmet = Items.LEATHER_HELMET; chest = Items.LEATHER_CHESTPLATE;
-                legs = Items.LEATHER_LEGGINGS; boots = Items.LEATHER_BOOTS; weapon = Items.STONE_SWORD;
+                helmet = new ItemStack(Items.LEATHER_HELMET); chest = new ItemStack(Items.LEATHER_CHESTPLATE);
+                legs = new ItemStack(Items.LEATHER_LEGGINGS); boots = new ItemStack(Items.LEATHER_BOOTS);
             }
             case 2 -> {
-                helmet = Items.CHAINMAIL_HELMET; chest = Items.CHAINMAIL_CHESTPLATE;
-                legs = Items.CHAINMAIL_LEGGINGS; boots = Items.CHAINMAIL_BOOTS; weapon = Items.IRON_SWORD;
+                helmet = new ItemStack(Items.CHAINMAIL_HELMET); chest = new ItemStack(Items.CHAINMAIL_CHESTPLATE);
+                legs = new ItemStack(Items.CHAINMAIL_LEGGINGS); boots = new ItemStack(Items.CHAINMAIL_BOOTS);
             }
             case 3 -> {
-                helmet = Items.IRON_HELMET; chest = Items.IRON_CHESTPLATE;
-                legs = Items.IRON_LEGGINGS; boots = Items.IRON_BOOTS; weapon = Items.IRON_AXE;
+                helmet = new ItemStack(Items.IRON_HELMET); chest = new ItemStack(Items.IRON_CHESTPLATE);
+                legs = new ItemStack(Items.IRON_LEGGINGS); boots = new ItemStack(Items.IRON_BOOTS);
             }
             case 4 -> {
-                helmet = Items.DIAMOND_HELMET; chest = Items.DIAMOND_CHESTPLATE;
-                legs = Items.DIAMOND_LEGGINGS; boots = Items.DIAMOND_BOOTS; weapon = Items.DIAMOND_SWORD;
+                helmet = new ItemStack(Items.DIAMOND_HELMET); chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
+                legs = new ItemStack(Items.DIAMOND_LEGGINGS); boots = new ItemStack(Items.DIAMOND_BOOTS);
             }
             default -> {
-                helmet = Items.NETHERITE_HELMET; chest = Items.NETHERITE_CHESTPLATE;
-                legs = Items.NETHERITE_LEGGINGS; boots = Items.NETHERITE_BOOTS; weapon = Items.NETHERITE_SWORD;
+                helmet = new ItemStack(Items.NETHERITE_HELMET); chest = new ItemStack(Items.NETHERITE_CHESTPLATE);
+                legs = new ItemStack(Items.NETHERITE_LEGGINGS); boots = new ItemStack(Items.NETHERITE_BOOTS);
             }
         }
-
-        zombie.equipStack(EquipmentSlot.HEAD, new ItemStack(helmet));
-        zombie.equipStack(EquipmentSlot.CHEST, new ItemStack(chest));
-        zombie.equipStack(EquipmentSlot.LEGS, new ItemStack(legs));
-        zombie.equipStack(EquipmentSlot.FEET, new ItemStack(boots));
-        zombie.equipStack(EquipmentSlot.MAINHAND, new ItemStack(weapon));
+        zombie.equipStack(EquipmentSlot.HEAD, helmet);
+        zombie.equipStack(EquipmentSlot.CHEST, chest);
+        zombie.equipStack(EquipmentSlot.LEGS, legs);
+        zombie.equipStack(EquipmentSlot.FEET, boots);
         zombie.setEquipmentDropChance(EquipmentSlot.HEAD, 0.0F);
         zombie.setEquipmentDropChance(EquipmentSlot.CHEST, 0.0F);
         zombie.setEquipmentDropChance(EquipmentSlot.LEGS, 0.0F);
         zombie.setEquipmentDropChance(EquipmentSlot.FEET, 0.0F);
-        zombie.setEquipmentDropChance(EquipmentSlot.MAINHAND, 0.0F);
     }
 }
