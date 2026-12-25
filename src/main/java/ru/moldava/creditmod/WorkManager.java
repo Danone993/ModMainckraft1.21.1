@@ -109,6 +109,7 @@ public final class WorkManager {
         pending.organization = organization;
         pending.itemId = debt.itemId;
         pending.principal = debt.principal;
+        pending.loanSharePercent = debt.loanSharePercent;
         pending.returnDimension = player.getServerWorld().getRegistryKey().getValue().toString();
         pending.returnX = player.getX();
         pending.returnY = player.getY();
@@ -171,6 +172,7 @@ public final class WorkManager {
         session.organization = pending.organization;
         session.itemId = pending.itemId;
         session.principal = pending.principal;
+        session.loanSharePercent = pending.loanSharePercent;
         session.workType = workType(targetBlock(session.itemId));
         session.returnDimension = pending.returnDimension;
         session.returnX = pending.returnX;
@@ -503,8 +505,11 @@ public final class WorkManager {
 
     private static Item workTool(WorkSession session) {
         Block block = targetBlock(session.itemId);
-        int tier = session.principal <= 5 ? 0 : session.principal <= 10 ? 1
-            : session.principal <= 15 ? 2 : session.principal <= 20 ? 3 : 4;
+        int share = session.loanSharePercent;
+        int tier = share > 0
+            ? (share <= 5 ? 0 : share <= 10 ? 1 : share <= 15 ? 2 : share <= 20 ? 3 : 4)
+            : (session.principal <= 5 ? 0 : session.principal <= 10 ? 1
+                : session.principal <= 15 ? 2 : session.principal <= 20 ? 3 : 4);
         boolean axe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.AXE_MINEABLE);
         boolean shovel = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.SHOVEL_MINEABLE);
         boolean hoe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.HOE_MINEABLE);
@@ -549,6 +554,7 @@ public final class WorkManager {
         String itemId;
         String workType;
         long principal;
+        int loanSharePercent;
         String toolItemId;
         String returnDimension;
         double returnX, returnY, returnZ;
@@ -562,6 +568,7 @@ public final class WorkManager {
         String organization;
         String itemId;
         long principal;
+        int loanSharePercent;
         String returnDimension;
         double returnX, returnY, returnZ;
         float returnYaw, returnPitch;
