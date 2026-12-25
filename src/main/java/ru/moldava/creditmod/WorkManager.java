@@ -57,7 +57,7 @@ public final class WorkManager {
         if (!Files.exists(file)) return;
         try (Reader reader = Files.newBufferedReader(file)) {
             SaveData data = GSON.fromJson(reader, SaveData.class);
-            if (data != null) {
+            if (data != null && data.version == 2) {
                 if (data.active != null) ACTIVE.putAll(data.active);
                 if (data.pending != null) PENDING.putAll(data.pending);
             }
@@ -568,6 +568,7 @@ public final class WorkManager {
     }
 
     private static final class SaveData {
+        int version = 2;
         Map<String, WorkSession> active = new HashMap<>();
         Map<String, PendingPenalty> pending = new HashMap<>();
     }
