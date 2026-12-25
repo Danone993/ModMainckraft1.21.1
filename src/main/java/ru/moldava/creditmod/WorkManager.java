@@ -287,7 +287,7 @@ public final class WorkManager {
             }
         }
 
-        if ("garden".equals(session.workType) || "field".equals(session.workType)) {
+        if ("garden".equals(session.workType)) {
             for (int x = -10; x <= 10; x += 5) {
                 for (int z = -8; z <= 8; z++) {
                     world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz + z),
@@ -479,7 +479,7 @@ public final class WorkManager {
                 }
             }
             session.expansionLevel++;
-            if ("garden".equals(session.workType) || "field".equals(session.workType)) {
+            if ("garden".equals(session.workType)) {
                 prepareCropBeds(world, session, session.expansionLevel);
             }
             refillTargetBlocks(world, session);
@@ -551,7 +551,7 @@ public final class WorkManager {
                 int startZ = -8 - level * 8;
                 for (int x : new int[]{-10, -5, 5, 10}) {
                     for (int row = 0; row < 5; row++) {
-                        int targetY = level == 0 ? FLOOR_Y + 2 : FLOOR_Y + 1;
+                        int targetY = FLOOR_Y + 2;
                         BlockPos pos = new BlockPos(session.plotX + x, targetY,
                             session.plotZ + startZ + row * 2);
                         if (world.getBlockState(pos).isAir()) world.setBlockState(pos, state, Block.NOTIFY_ALL);
@@ -611,7 +611,7 @@ public final class WorkManager {
         Block crop = cropBlockForItem(session.itemId);
         if (crop == null) return;
         session.cropGrowthTicker++;
-        if (session.cropGrowthTicker < 100) return;
+        if (session.cropGrowthTicker < 600) return;
         session.cropGrowthTicker = 0;
 
         for (int level = 0; level <= session.expansionLevel; level++) {
@@ -640,17 +640,31 @@ public final class WorkManager {
     }
 
     private static boolean meetsRequiredToolTier(ItemStack held, BlockState state) {
-        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_DIAMOND_TOOL)) {
-            return held.isOf(Items.DIAMOND_PICKAXE);
-        }
-        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_IRON_TOOL)) {
-            return held.isOf(Items.IRON_PICKAXE) || held.isOf(Items.DIAMOND_PICKAXE);
-        }
-        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_STONE_TOOL)) {
-            return held.isOf(Items.STONE_PICKAXE) || held.isOf(Items.GOLDEN_PICKAXE)
-                || held.isOf(Items.IRON_PICKAXE) || held.isOf(Items.DIAMOND_PICKAXE);
-        }
+        int tier = toolTier(held.getItem());
+        if (tier < 0) return false;
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_DIAMOND_TOOL)) return tier >= 4;
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_IRON_TOOL)) return tier >= 3;
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.NEEDS_STONE_TOOL)) return tier >= 1;
         return true;
+    }
+
+    private static int toolTier(Item item) {
+        if (item == Items.WOODEN_PICKAXE || item == Items.WOODEN_AXE
+            || item == Items.WOODEN_SHOVEL || item == Items.WOODEN_HOE
+            || item == Items.WOODEN_SWORD) return 0;
+        if (item == Items.STONE_PICKAXE || item == Items.STONE_AXE
+            || item == Items.STONE_SHOVEL || item == Items.STONE_HOE
+            || item == Items.STONE_SWORD) return 1;
+        if (item == Items.GOLDEN_PICKAXE || item == Items.GOLDEN_AXE
+            || item == Items.GOLDEN_SHOVEL || item == Items.GOLDEN_HOE
+            || item == Items.GOLDEN_SWORD) return 2;
+        if (item == Items.IRON_PICKAXE || item == Items.IRON_AXE
+            || item == Items.IRON_SHOVEL || item == Items.IRON_HOE
+            || item == Items.IRON_SWORD) return 3;
+        if (item == Items.DIAMOND_PICKAXE || item == Items.DIAMOND_AXE
+            || item == Items.DIAMOND_SHOVEL || item == Items.DIAMOND_HOE
+            || item == Items.DIAMOND_SWORD) return 4;
+        return -1;
     }
 
     public static synchronized void onBlockBroken(World world, Entity player, BlockPos pos, BlockState state) {
