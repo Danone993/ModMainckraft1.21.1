@@ -58,7 +58,7 @@ public final class NpcCreditScreen extends Screen {
                 : "Микрозайм: до четверти стака; +100% за игровые сутки."),
             center, height / 2 - 78 + 18, 0xAAAAAA);
         context.drawCenteredTextWithShadow(textRenderer,
-            Text.literal("Предмет займа берётся из основной руки."),
+            Text.literal("В основной руке должен быть строительный блок."),
             center, height / 2 + 57, 0x888888);
         super.render(context, mouseX, mouseY, delta);
     }
