@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "creditmod",
+  "version": "${version}",
+  "name": "Credit Mod",
+  "description": "Банки, микрозаймы и система долгов.",
+  "authors": ["Danone993"],
+  "environment": "*",
+  "entrypoints": {
+    "main": ["ru.moldava.creditmod.CreditMod"],
+    "client": ["ru.moldava.creditmod.client.CreditModClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
