@@ -93,13 +93,17 @@ public final class CollectorManager {
         int broken = brokenBlocks(zombie);
         int breakLimit = stage == 3 ? 8 : stage == 4 ? 16 : 24;
         if (!obstacle.isAir() && broken < breakLimit && stage >= 3
-            && world.getBlockEntity(front) == null
-            && obstacle.getHardness(world, front) >= 0.0F
-            && obstacle.getHardness(world, front) <= (stage == 3 ? 1.5F : 4.0F)
-            && !obstacle.isOf(Blocks.BEDROCK) && !obstacle.isOf(Blocks.OBSIDIAN)
-            && !obstacle.isOf(Blocks.REINFORCED_DEEPSLATE)
-            && !obstacle.isOf(Blocks.BARRIER) && !obstacle.isOf(Blocks.END_PORTAL_FRAME)) {
+            && isBreakableObstacle(world, front, obstacle, stage)) {
             if (world.breakBlock(front, false, zombie)) setBrokenBlocks(zombie, broken + 1);
+            return;
+        }
+
+        // If the lower block is already clear but the head space is blocked,
+        // clear that too; otherwise two-block-high walls can stop the collector.
+        BlockState headObstacle = world.getBlockState(head);
+        if (obstacle.isAir() && !headObstacle.isAir() && broken < breakLimit && stage >= 3
+            && isBreakableObstacle(world, head, headObstacle, stage)) {
+            if (world.breakBlock(head, false, zombie)) setBrokenBlocks(zombie, broken + 1);
             return;
         }
 
@@ -123,6 +127,18 @@ public final class CollectorManager {
                 if (stage >= 5) zombie.getJumpControl().setActive();
             }
         }
+    }
+
+    private static boolean isBreakableObstacle(ServerWorld world, BlockPos pos, BlockState state, int stage) {
+        float hardness = state.getHardness(world, pos);
+        return world.getBlockEntity(pos) == null
+            && hardness >= 0.0F
+            && hardness <= (stage == 3 ? 1.5F : 4.0F)
+            && !state.isOf(Blocks.BEDROCK)
+            && !state.isOf(Blocks.OBSIDIAN)
+            && !state.isOf(Blocks.REINFORCED_DEEPSLATE)
+            && !state.isOf(Blocks.BARRIER)
+            && !state.isOf(Blocks.END_PORTAL_FRAME);
     }
 
     private static int brokenBlocks(ZombieEntity zombie) {
