@@ -7,6 +7,8 @@ public final class DebtRecord {
     public long principal;
     public long amount;
     public long lastInterestDay;
+    public long createdDay;
+    public int collectorStage;
 
     public DebtRecord() {}
 
@@ -17,5 +19,7 @@ public final class DebtRecord {
         this.principal = principal;
         this.amount = amount;
         this.lastInterestDay = day;
+        this.createdDay = day;
+        this.collectorStage = 0;
     }
 }
