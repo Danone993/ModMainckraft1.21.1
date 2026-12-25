@@ -46,6 +46,7 @@ public final class WorkManager {
         RegistryKey.of(RegistryKeys.WORLD, WORK_DIMENSION_ID);
     private static final Map<String, WorkSession> ACTIVE = new HashMap<>();
     private static final Map<String, PendingPenalty> PENDING = new HashMap<>();
+    private static final Map<UUID, CollectorHit> RECENT_COLLECTOR_HITS = new HashMap<>();
     private static final int PLOT_RADIUS = 15;
     private static final int FLOOR_Y = 63;
     private static int saveTicker;
@@ -92,16 +93,21 @@ public final class WorkManager {
     public static synchronized void prepareDeath(ServerPlayerEntity player,
                                                   net.minecraft.entity.damage.DamageSource source) {
         Entity attacker = source.getAttacker();
-        if (!(attacker instanceof ZombieEntity zombie)
-            || !zombie.getCommandTags().contains("creditmod_collector")
-            || !zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid())) {
-            return;
+        String organization = null;
+        if (attacker instanceof ZombieEntity zombie
+            && zombie.getCommandTags().contains("creditmod_collector")
+            && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid())) {
+            organization = zombie.getCommandTags().stream()
+                .filter(tag -> tag.startsWith("creditmod_collector_org_"))
+                .map(tag -> tag.substring("creditmod_collector_org_".length()))
+                .findFirst().orElse(null);
         }
-
-        String organization = zombie.getCommandTags().stream()
-            .filter(tag -> tag.startsWith("creditmod_collector_org_"))
-            .map(tag -> tag.substring("creditmod_collector_org_".length()))
-            .findFirst().orElse(null);
+        // A collector may cause a fall or another delayed fatal event. Credit the
+        // latest verified collector hit for up to ten seconds after it occurred.
+        CollectorHit recent = RECENT_COLLECTOR_HITS.remove(player.getUuid());
+        if (organization == null && recent != null && player.age - recent.playerAge <= 200) {
+            organization = recent.organization;
+        }
         if (organization == null) return;
 
         DebtRecord debt = CreditStorage.get(player.getUuid(), organization);
@@ -612,9 +618,23 @@ public final class WorkManager {
         return WORK_DIMENSION.equals(world.getRegistryKey());
     }
 
-    public static synchronized boolean allowDamage(Entity entity) {
-        return !(entity instanceof ServerPlayerEntity player)
-            || !WORK_DIMENSION.equals(player.getWorld().getRegistryKey());
+    public static synchronized boolean allowDamage(Entity entity,
+                                                       net.minecraft.entity.damage.DamageSource source) {
+        if (!(entity instanceof ServerPlayerEntity player)) return true;
+        if (WORK_DIMENSION.equals(player.getWorld().getRegistryKey())) return false;
+
+        Entity attacker = source.getAttacker();
+        if (attacker instanceof ZombieEntity zombie
+            && zombie.getCommandTags().contains("creditmod_collector")
+            && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid())) {
+            String organization = zombie.getCommandTags().stream()
+                .filter(tag -> tag.startsWith("creditmod_collector_org_"))
+                .map(tag -> tag.substring("creditmod_collector_org_".length()))
+                .findFirst().orElse(null);
+            if (organization != null) RECENT_COLLECTOR_HITS.put(player.getUuid(),
+                new CollectorHit(organization, player.age));
+        }
+        return true;
     }
 
     public static synchronized boolean allowDeath(Entity entity) {
@@ -789,6 +809,15 @@ public final class WorkManager {
         Identifier identifier = Identifier.tryParse(id);
         if (identifier == null) return null;
         return server.getWorld(RegistryKey.of(RegistryKeys.WORLD, identifier));
+    }
+
+    private static final class CollectorHit {
+        final String organization;
+        final int playerAge;
+        CollectorHit(String organization, int playerAge) {
+            this.organization = organization;
+            this.playerAge = playerAge;
+        }
     }
 
     private static final class WorkSession {
