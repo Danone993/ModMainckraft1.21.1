@@ -361,7 +361,8 @@ public final class WorkManager {
                 int startZ = -8 - level * 8;
                 for (int x : new int[]{-10, -5, 5, 10}) {
                     for (int row = 0; row < 5; row++) {
-                        BlockPos pos = new BlockPos(session.plotX + x, FLOOR_Y + 2,
+                        int targetY = level == 0 ? FLOOR_Y + 2 : FLOOR_Y + 1;
+                        BlockPos pos = new BlockPos(session.plotX + x, targetY,
                             session.plotZ + startZ + row * 2);
                         if (world.getBlockState(pos).isAir()) world.setBlockState(pos, state, Block.NOTIFY_ALL);
                     }
