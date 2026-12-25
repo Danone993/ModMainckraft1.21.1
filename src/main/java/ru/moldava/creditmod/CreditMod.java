@@ -53,8 +53,8 @@ public final class CreditMod implements ModInitializer {
     @Override
     public void onInitialize() {
         CreditNetworking.registerServer();
-        ServerLifecycleEvents.SERVER_STARTED.register(CreditStorage::load);
-        ServerLifecycleEvents.SERVER_STOPPING.register(CreditStorage::save);
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> { CreditStorage.load(server); WorkManager.load(server); });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { CreditStorage.save(server); WorkManager.save(server); });
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
 
         PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
