@@ -181,10 +181,7 @@ public final class WorkManager {
         session.returnYaw = pending.returnYaw;
         session.returnPitch = pending.returnPitch;
 
-        long most = player.getUuid().getMostSignificantBits();
-        long least = player.getUuid().getLeastSignificantBits();
-        session.plotX = (int) Math.floorMod(most, 180_000L) * 128;
-        session.plotZ = (int) Math.floorMod(least, 180_000L) * 128;
+        assignPrivatePlot(player.getUuid(), session);
         ACTIVE.put(key, session);
 
         ServerWorld workWorld = player.getServer().getWorld(WORK_DIMENSION);
@@ -206,6 +203,35 @@ public final class WorkManager {
             session.organization + ". Тип участка: " + session.workType +
             ". Добывай отмеченные ресурсы; подходящие предметы автоматически списываются в счёт долга."), false);
         save(player.getServer());
+    }
+
+    private static void assignPrivatePlot(UUID owner, WorkSession session) {
+        long most = owner.getMostSignificantBits();
+        long least = owner.getLeastSignificantBits();
+        int baseX = (int) Math.floorMod(most, 180_000L) * 128;
+        int baseZ = (int) Math.floorMod(least, 180_000L) * 128;
+        // Every plot is on a 128-block grid; the maximum expanded radius is 39,
+        // so adjacent grid cells remain physically separated. Resolve exact hash collisions.
+        for (int attempt = 0; attempt < 180_000; attempt++) {
+            int candidateX = (baseX + attempt * 128) % (180_000 * 128);
+            boolean occupied = false;
+            for (Map.Entry<String, WorkSession> entry : ACTIVE.entrySet()) {
+                if (!entry.getKey().equals(owner.toString())
+                    && entry.getValue().plotX == candidateX
+                    && entry.getValue().plotZ == baseZ) {
+                    occupied = true;
+                    break;
+                }
+            }
+            if (!occupied) {
+                session.plotX = candidateX;
+                session.plotZ = baseZ;
+                return;
+            }
+        }
+        // Practically unreachable; keep a deterministic fallback rather than losing the penalty.
+        session.plotX = baseX;
+        session.plotZ = baseZ;
     }
 
     private static void ensureStructure(ServerWorld world, UUID owner, WorkSession session) {
