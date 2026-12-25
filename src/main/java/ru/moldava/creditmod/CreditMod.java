@@ -369,8 +369,10 @@ public final class CreditMod implements ModInitializer {
         String itemId = Registries.ITEM.getId(held.getItem()).toString();
         String kind = bank ? "bank" : "mfo";
         long currentDay = CreditStorage.getDayNumber();
-        CreditStorage.put(player.getUuid(), organization,
-            new DebtRecord(organization, itemId, kind, amount, amount, currentDay));
+        DebtRecord newDebt = new DebtRecord(organization, itemId, kind, amount, amount, currentDay);
+        newDebt.loanSharePercent = Math.max(1, Math.min(100,
+            (int) ((amount * 100L + limit - 1L) / limit)));
+        CreditStorage.put(player.getUuid(), organization, newDebt);
         CreditStorage.save(player.getServer());
         player.sendMessage(Text.literal("§aЗайм в §e" + organization + " §aоформлен: " + amount +
             " " + itemId + ". " + (bank ? "Проценты: +50% каждые 3 игровых дня." :
