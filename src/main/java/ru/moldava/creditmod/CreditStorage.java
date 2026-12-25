@@ -41,13 +41,13 @@ public final class CreditStorage {
             if (data != null) {
                 if (data.debts != null) {
                     DEBTS.putAll(data.debts);
-                    for (DebtRecord debt : DEBTS.values()) {
-                        if (debt.createdDay <= 0) debt.createdDay = dayNumber;
-                    }
                 }
                 if (data.homes != null) HOMES.putAll(data.homes);
                 if (data.generatedOrganizations != null) GENERATED_ORGANIZATIONS.addAll(data.generatedOrganizations);
                 dayNumber = Math.max(1, data.dayNumber);
+                for (DebtRecord debt : DEBTS.values()) {
+                    if (debt.createdDay <= 0) debt.createdDay = dayNumber;
+                }
             }
         } catch (Exception exception) {
             System.err.println("[CreditMod] Не удалось загрузить долги: " + exception.getMessage());
