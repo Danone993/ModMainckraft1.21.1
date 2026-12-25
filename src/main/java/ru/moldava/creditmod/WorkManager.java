@@ -479,7 +479,25 @@ public final class WorkManager {
                 }
             }
             session.expansionLevel++;
+            if ("garden".equals(session.workType) || "field".equals(session.workType)) {
+                prepareCropBeds(world, session, session.expansionLevel);
+            }
             refillTargetBlocks(world, session);
+        }
+    }
+
+    private static void prepareCropBeds(ServerWorld world, WorkSession session, int level) {
+        int rowZ = -8 - level * 8;
+        for (int x : new int[]{-10, -5, 5, 10}) {
+            for (int row = 0; row < 5; row++) {
+                BlockPos soil = new BlockPos(session.plotX + x, FLOOR_Y + 1,
+                    session.plotZ + rowZ + row * 2);
+                world.setBlockState(soil, Blocks.FARMLAND.getDefaultState(), Block.NOTIFY_ALL);
+            }
+        }
+        for (int z = rowZ; z <= rowZ + 8; z++) {
+            world.setBlockState(new BlockPos(session.plotX, FLOOR_Y + 1, session.plotZ + z),
+                Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
         }
     }
 
