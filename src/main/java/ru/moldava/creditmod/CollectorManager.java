@@ -1,6 +1,7 @@
 package ru.moldava.creditmod;
 
 import net.minecraft.block.Blocks;
+import net.minecraft.block.BlockState;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.mob.ZombieEntity;
@@ -24,7 +25,6 @@ public final class CollectorManager {
         "Взыскатель III — Старший", "Взыскатель IV — Куратор",
         "Взыскатель V — Руководитель"
     };
-    private static final Map<UUID, Integer> BRIDGE_BLOCKS = new ConcurrentHashMap<>();
     private static int algorithmTicks;
 
     private CollectorManager() {}
@@ -67,47 +67,76 @@ public final class CollectorManager {
             }
         }
 
-        BRIDGE_BLOCKS.keySet().removeIf(uuid -> {
-            for (ServerWorld loadedWorld : server.getWorlds()) {
-                if (loadedWorld.getEntity(uuid) instanceof ZombieEntity) return false;
-            }
-            return true;
-        });
         if (changed) CreditStorage.save(server);
     }
 
     private static void algorithmicTraversal(ZombieEntity zombie, ServerPlayerEntity target, ServerWorld world) {
         int stage = stageFromTags(zombie);
-        if (stage < 4 || zombie.age % 40 != 0) return;
-        int placed = BRIDGE_BLOCKS.getOrDefault(zombie.getUuid(), 0);
-        if (placed >= (stage == 4 ? 6 : 12)) return;
+        if (stage < 3 || zombie.age % 20 != 0) return;
 
         double dx = target.getX() - zombie.getX();
         double dz = target.getZ() - zombie.getZ();
         double length = Math.sqrt(dx * dx + dz * dz);
-        if (length < 0.001) return;
+        if (length < 0.001 || length > 14.0) return;
         int stepX = Math.abs(dx / length) > 0.35 ? (int) Math.signum(dx) : 0;
         int stepZ = Math.abs(dz / length) > 0.35 ? (int) Math.signum(dz) : 0;
         if (stepX == 0 && stepZ == 0) return;
 
         BlockPos front = zombie.getBlockPos().add(stepX, 0, stepZ);
+        BlockPos head = front.up();
         BlockPos feet = front.down();
         if (world.isOutOfHeightLimit(feet) || !world.isChunkLoaded(feet)) return;
 
-        // A small, bounded bridge/step algorithm: it only fills an empty gap
-        // or adds one step against a low wall. It never replaces existing blocks.
+        // Stages III-V can clear a narrow, destructible obstruction. Protected blocks,
+        // block entities, and very hard blocks are never touched.
+        BlockState obstacle = world.getBlockState(front);
+        if (!obstacle.isAir() && stage >= 3 && world.getBlockEntity(front) == null
+            && obstacle.getHardness(world, front) >= 0.0F
+            && obstacle.getHardness(world, front) <= (stage == 3 ? 1.5F : 4.0F)
+            && !obstacle.isOf(Blocks.BEDROCK) && !obstacle.isOf(Blocks.OBSIDIAN)
+            && !obstacle.isOf(Blocks.REINFORCED_DEEPSLATE)
+            && !obstacle.isOf(Blocks.BARRIER) && !obstacle.isOf(Blocks.END_PORTAL_FRAME)) {
+            world.breakBlock(front, false, zombie);
+            return;
+        }
+
+        if (stage < 4) return;
+        int placed = placedBlocks(zombie);
+        int limit = stage == 4 ? 8 : 16;
+        if (placed >= limit) return;
+
+        // Stages IV-V build a short bridge or a one-block step. Existing blocks are
+        // never replaced, and the per-collector budget is stored on the entity itself.
         if (world.getBlockState(front).isAir() && world.getBlockState(feet).isAir()
-            && world.getBlockState(front.up()).isAir()) {
+            && world.getBlockState(head).isAir()) {
             if (world.setBlockState(feet, Blocks.COBBLESTONE.getDefaultState(), 3)) {
-                BRIDGE_BLOCKS.put(zombie.getUuid(), placed + 1);
+                setPlacedBlocks(zombie, placed + 1);
             }
         } else if (!world.getBlockState(front).isAir()
-            && world.getBlockState(front.up()).isAir()
-            && world.getBlockState(front.up(2)).isAir()) {
-            if (world.setBlockState(front.up(), Blocks.COBBLESTONE.getDefaultState(), 3)) {
-                BRIDGE_BLOCKS.put(zombie.getUuid(), placed + 1);
+            && world.getBlockState(head).isAir()
+            && world.getBlockState(head.up()).isAir()) {
+            if (world.setBlockState(head, Blocks.COBBLESTONE.getDefaultState(), 3)) {
+                setPlacedBlocks(zombie, placed + 1);
+                if (stage >= 5) zombie.getJumpControl().setActive();
             }
         }
+    }
+
+    private static int placedBlocks(ZombieEntity zombie) {
+        for (String tag : zombie.getCommandTags()) {
+            if (tag.startsWith("creditmod_collector_placed_")) {
+                try { return Integer.parseInt(tag.substring("creditmod_collector_placed_".length())); }
+                catch (NumberFormatException ignored) { return 0; }
+            }
+        }
+        return 0;
+    }
+
+    private static void setPlacedBlocks(ZombieEntity zombie, int count) {
+        for (String tag : zombie.getCommandTags().toArray(String[]::new)) {
+            if (tag.startsWith("creditmod_collector_placed_")) zombie.removeCommandTag(tag);
+        }
+        zombie.addCommandTag("creditmod_collector_placed_" + count);
     }
 
     private static int stageFromTags(ZombieEntity zombie) {
