@@ -50,9 +50,9 @@ public final class CreditMod implements ModInitializer {
         "mfo_jungle", "mfo_swamp", "mfo_snowy_mountains",
         "bank_north", "bank_east", "bank_south", "bank_west"
     );
-    private static long phaseTicks = 0;
-    private static long totalTicks = 0;
     private static boolean day = true;
+    private static long lastDawnCycle = Long.MIN_VALUE;
+    private static long totalClockTicks = 0;
 
     public static boolean isNight() { return !day; }
     private static final Map<UUID, HomeSelection> HOME_SELECTIONS = new HashMap<>();
@@ -61,7 +61,12 @@ public final class CreditMod implements ModInitializer {
     @Override
     public void onInitialize() {
         CreditNetworking.registerServer();
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> { CreditStorage.load(server); WorkManager.load(server); });
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            CreditStorage.load(server);
+            WorkManager.load(server);
+            long timeOfDay = server.getOverworld().getTimeOfDay();
+            lastDawnCycle = Math.floorDiv(timeOfDay + 1000L, 24000L);
+        });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> { CreditStorage.save(server); WorkManager.save(server); });
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
 
@@ -140,11 +145,12 @@ public final class CreditMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(CommandManager.literal("credit")
                 .then(CommandManager.literal("time").executes(ctx -> {
-                    long left = (day ? 12000L : 6000L) - phaseTicks;
+                    long timeOfDay = Math.floorMod(ctx.getSource().getWorld().getTimeOfDay(), 24000L);
+                    long left = Math.floorMod(23000L - timeOfDay, 24000L);
                     ctx.getSource().sendFeedback(() -> Text.literal(
                         "§6Credit Mod §7| Игровой день: §e" + CreditStorage.getDayNumber() +
-                        " §7| Фаза: " + (day ? "§eдень" : "§9ночь") +
-                        " §7| До смены: §f" + (left / 20) + " сек."
+                        " §7| Фаза: " + (day ? "§eдень/рассвет" : "§9ночь") +
+                        " §7| До рассвета: §f" + left + " игровых тиков."
                     ), false);
                     return 1;
                 }))
@@ -723,34 +729,42 @@ public final class CreditMod implements ModInitializer {
             organizationScanTicks = 0;
             generateNearbyOrganizations(server);
         }
-        CollectorManager.tick(server);
-        phaseTicks++;
-        totalTicks++;
-        if (totalTicks % 3 == 0) {
-            server.getOverworld().setTimeOfDay(server.getOverworld().getTimeOfDay() + 4);
+
+        ServerWorld overworld = server.getOverworld();
+        long timeOfDay = Math.floorMod(overworld.getTimeOfDay(), 24000L);
+        day = timeOfDay < 13000L || timeOfDay >= 23000L;
+
+        // Keep the mod's accelerated clock, but use Minecraft's actual sunrise as
+        // the single boundary for interest, collector cleanup, and the next wave.
+        if (totalClockTicks++ % 3 == 0) {
+            overworld.setTimeOfDay(overworld.getTimeOfDay() + 4);
         } else {
-            server.getOverworld().setTimeOfDay(server.getOverworld().getTimeOfDay() + 1);
+            overworld.setTimeOfDay(overworld.getTimeOfDay() + 1);
         }
 
-        long limit = day ? 12000L : 6000L;
-        if (phaseTicks >= limit) {
-            phaseTicks = 0;
-            if (day) {
-                day = false;
-                server.getPlayerManager().broadcast(Text.literal("§9Наступила ночь."), false);
-            } else {
-                day = true;
-                CreditStorage.nextDay();
-                CreditStorage.save(server);
-                server.getPlayerManager().broadcast(Text.literal("§eНаступил новый игровой день: " +
-                    CreditStorage.getDayNumber() + ". Начислены проценты по займам."), false);
-                for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-                    for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
-                        player.sendMessage(Text.literal("§cДолг в " + debt.organization +
-                            " теперь составляет " + debt.amount + " " + debt.itemId + "."), false);
-                    }
+        long updatedTime = overworld.getTimeOfDay();
+        long dawnCycle = Math.floorDiv(updatedTime + 1000L, 24000L);
+        if (lastDawnCycle == Long.MIN_VALUE) {
+            lastDawnCycle = dawnCycle;
+        } else if (dawnCycle > lastDawnCycle) {
+            lastDawnCycle = dawnCycle;
+            CreditStorage.nextDay();
+            CreditStorage.save(server);
+            long newDay = CreditStorage.getDayNumber();
+            server.getPlayerManager().broadcast(Text.literal("§eРассвет! Начался игровой день: "
+                + newDay + ". Начислены проценты по займам."), false);
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
+                    player.sendMessage(Text.literal("§cДолг в " + debt.organization +
+                        " теперь составляет " + debt.amount + " " + debt.itemId + "."), false);
                 }
             }
+            CollectorManager.onDawn(server, newDay);
         }
+
+        // Refresh phase after advancing the world clock.
+        long currentTime = Math.floorMod(overworld.getTimeOfDay(), 24000L);
+        day = currentTime < 13000L || currentTime >= 23000L;
+        CollectorManager.tick(server);
     }
 }
