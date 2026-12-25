@@ -29,45 +29,39 @@ public final class CollectorManager {
 
     private CollectorManager() {}
 
-    private static long lastProcessedNight = Long.MIN_VALUE;
-
-    public static void tick(MinecraftServer server) {
-        if (++algorithmTicks % 10 != 0) return;
-
-        long day = CreditStorage.getDayNumber();
-        boolean night = CreditMod.isNight();
-        boolean newNight = night && lastProcessedNight != day;
+    public static void onDawn(MinecraftServer server, long day) {
         boolean changed = false;
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            ServerWorld world = player.getServerWorld();
+            List<ZombieEntity> oldCollectors = world.getEntitiesByClass(ZombieEntity.class,
+                player.getBoundingBox().expand(30000000.0),
+                zombie -> zombie.getCommandTags().contains("creditmod_collector")
+                    && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid()));
+            for (ZombieEntity collector : oldCollectors) collector.discard();
 
-        if (newNight) {
-            lastProcessedNight = day;
-            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-                ServerWorld world = player.getServerWorld();
-                List<ZombieEntity> oldCollectors = world.getEntitiesByClass(ZombieEntity.class,
-                    player.getBoundingBox().expand(256.0),
-                    zombie -> zombie.getCommandTags().contains("creditmod_collector")
-                        && zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid()));
-                for (ZombieEntity collector : oldCollectors) collector.discard();
-
-                for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
-                    int stage = stageFor(debt, day);
-                    if (stage <= 0) continue;
-                    int groupSize = stage >= 5 ? 3 : 2;
-                    int spawned = 0;
-                    for (int member = 0; member < groupSize; member++) {
-                        if (spawnCollector(player, debt, stage, member)) spawned++;
-                    }
-                    if (spawned > 0) {
-                        debt.collectorStage = Math.max(debt.collectorStage, stage);
-                        debt.lastCollectorNight = day;
-                        changed = true;
-                        player.sendMessage(Text.literal("§c" + TITLES[stage]
-                            + " §7группа из " + spawned + " взыскателей прибыла по задолженности в §e"
-                            + debt.organization + "§7."), false);
-                    }
+            for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
+                int stage = stageFor(debt, day);
+                if (stage <= 0) continue;
+                int groupSize = stage >= 5 ? 3 : 2;
+                int spawned = 0;
+                for (int member = 0; member < groupSize; member++) {
+                    if (spawnCollector(player, debt, stage, member)) spawned++;
+                }
+                if (spawned > 0) {
+                    debt.collectorStage = Math.max(debt.collectorStage, stage);
+                    debt.lastCollectorNight = day;
+                    changed = true;
+                    player.sendMessage(Text.literal("§c" + TITLES[stage]
+                        + " §7группа из " + spawned + " взыскателей прибыла на рассвете по задолженности в §e"
+                        + debt.organization + "§7."), false);
                 }
             }
         }
+        if (changed) CreditStorage.save(server);
+    }
+
+    public static void tick(MinecraftServer server) {
+        if (++algorithmTicks % 10 != 0) return;
 
         for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
             ServerWorld world = player.getServerWorld();
