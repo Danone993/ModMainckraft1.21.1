@@ -52,7 +52,7 @@ public final class CollectorManager {
             return (int) Math.min(5, 1 + (age - 5) / 3);
         }
         if (age < 2) return 0;
-        return (int) Math.min(5, age - 2);
+        return (int) Math.min(5, age - 1);
     }
 
     private static boolean spawnCollector(ServerPlayerEntity player, DebtRecord debt, int stage) {
