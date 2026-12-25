@@ -169,6 +169,7 @@ public final class WorkManager {
         session.organization = pending.organization;
         session.itemId = pending.itemId;
         session.principal = pending.principal;
+        session.workType = workType(targetBlock(session.itemId));
         session.returnDimension = pending.returnDimension;
         session.returnX = pending.returnX;
         session.returnY = pending.returnY;
@@ -196,7 +197,8 @@ public final class WorkManager {
         player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
             session.plotZ + 10.5, 180.0F, 0.0F);
         player.sendMessage(Text.literal("§cТы отправлен на принудительную отработку долга перед " +
-            session.organization + ". Добывай отмеченные блоки; каждый добытый блок уменьшает долг на единицу."), false);
+            session.organization + ". Тип участка: " + session.workType +
+            ". Добывай отмеченные ресурсы; подходящие предметы автоматически списываются в счёт долга."), false);
         save(player.getServer());
     }
 
@@ -206,8 +208,18 @@ public final class WorkManager {
 
         int cx = session.plotX;
         int cz = session.plotZ;
-        BlockState floor = Blocks.STONE_BRICKS.getDefaultState();
-        BlockState wall = Blocks.DEEPSLATE_BRICKS.getDefaultState();
+        Block target = targetBlock(session.itemId);
+        BlockState floor = switch (session.workType == null ? "mine" : session.workType) {
+            case "forest" -> Blocks.GRASS_BLOCK.getDefaultState();
+            case "field" -> Blocks.DIRT.getDefaultState();
+            case "garden" -> Blocks.MOSS_BLOCK.getDefaultState();
+            default -> Blocks.STONE_BRICKS.getDefaultState();
+        };
+        BlockState wall = switch (session.workType == null ? "mine" : session.workType) {
+            case "forest" -> Blocks.OAK_LOG.getDefaultState();
+            case "field", "garden" -> Blocks.OAK_FENCE.getDefaultState();
+            default -> Blocks.DEEPSLATE_BRICKS.getDefaultState();
+        };
         for (int x = -PLOT_RADIUS; x <= PLOT_RADIUS; x++) {
             for (int z = -PLOT_RADIUS; z <= PLOT_RADIUS; z++) {
                 world.setBlockState(new BlockPos(cx + x, FLOOR_Y, cz + z), floor, Block.NOTIFY_ALL);
@@ -226,7 +238,31 @@ public final class WorkManager {
             }
         }
 
-        Block target = targetBlock(session.itemId);
+        if ("garden".equals(session.workType) || "field".equals(session.workType)) {
+            for (int x = -10; x <= 10; x += 5) {
+                for (int z = -8; z <= 8; z++) {
+                    world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz + z),
+                        Blocks.FARMLAND.getDefaultState(), Block.NOTIFY_ALL);
+                }
+            }
+            for (int z = -8; z <= 8; z++) {
+                world.setBlockState(new BlockPos(cx, FLOOR_Y + 1, cz + z),
+                    Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
+            }
+        } else if ("forest".equals(session.workType)) {
+            for (int x : new int[]{-11, -6, 6, 11}) {
+                for (int y = 1; y <= 4; y++) {
+                    world.setBlockState(new BlockPos(cx + x, FLOOR_Y + y, cz + 5),
+                        Blocks.OAK_LOG.getDefaultState(), Block.NOTIFY_ALL);
+                }
+                for (int dx = -2; dx <= 2; dx++) {
+                    for (int dz = -2; dz <= 2; dz++) {
+                        world.setBlockState(new BlockPos(cx + x + dx, FLOOR_Y + 5, cz + 5 + dz),
+                            Blocks.OAK_LEAVES.getDefaultState(), Block.NOTIFY_ALL);
+                    }
+                }
+            }
+        }
         if (target != null) {
             BlockState targetState = target.getDefaultState();
             for (int x : new int[]{-8, -4, 0, 4, 8}) {
@@ -244,6 +280,15 @@ public final class WorkManager {
             }
         }
         session.generated = true;
+    }
+
+    private static String workType(Block block) {
+        if (block == null) return "mine";
+        BlockState state = block.getDefaultState();
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.AXE_MINEABLE)) return "forest";
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.HOE_MINEABLE)) return "garden";
+        if (state.isIn(net.minecraft.registry.tag.BlockTags.SHOVEL_MINEABLE)) return "field";
+        return "mine";
     }
 
     private static Block targetBlock(String itemId) {
@@ -284,6 +329,10 @@ public final class WorkManager {
             pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, new ItemStack(item, 1));
         produced.setPickupDelay(0);
         serverWorld.spawnEntity(produced);
+    }
+
+    public static synchronized boolean isWorking(UUID playerId) {
+        return ACTIVE.containsKey(playerId.toString());
     }
 
     public static synchronized boolean allowDamage(Entity entity) {
@@ -429,6 +478,7 @@ public final class WorkManager {
     private static final class WorkSession {
         String organization;
         String itemId;
+        String workType;
         long principal;
         String toolItemId;
         String returnDimension;
