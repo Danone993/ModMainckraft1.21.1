@@ -32,11 +32,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Credit Mod 1.0.0 — сборка #${{ github.run_number }}
+          name: Credit Mod 1.0.1 — сборка #${{ github.run_number }}
           body: |
             Автоматическая сборка Credit Mod для Minecraft Java 1.21.1 (Fabric).
-            Скачай файл creditmod-1.0.0.jar и помести его в папку .minecraft/mods.
-          files: build/libs/creditmod-1.0.0.jar
+            Скачай файл creditmod-1.0.1.jar и помести его в папку .minecraft/mods.
+          files: build/libs/creditmod-1.0.1.jar
           make_latest: true
           prerelease: false
           fail_on_unmatched_files: true
