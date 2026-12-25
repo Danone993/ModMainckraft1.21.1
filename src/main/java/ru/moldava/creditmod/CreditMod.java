@@ -492,8 +492,8 @@ public final class CreditMod implements ModInitializer {
         if (organizationScanTicks >= 200) {
             organizationScanTicks = 0;
             generateNearbyOrganizations(server);
-            CollectorManager.tick(server);
         }
+        CollectorManager.tick(server);
         phaseTicks++;
         totalTicks++;
         if (totalTicks % 3 == 0) {
