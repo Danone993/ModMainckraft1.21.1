@@ -2,48 +2,82 @@ package ru.moldava.creditmod;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.BlockState;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.item.AxeItem;
+import net.minecraft.item.HoeItem;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.item.PickaxeItem;
+import net.minecraft.item.ShovelItem;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.GameRules;
+import net.minecraft.world.World;
 
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.UUID;
 
 public final class WorkManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Map<String, WorkProgress> ACTIVE = new HashMap<>();
-    // Work is abstract time-based activity: it never places, breaks, or changes blocks.
-    private static final int TICKS_PER_REPAYMENT = 20 * 60 * 5; // five minutes online
-    private static int saveTicker = 0;
+    private static final Identifier WORK_DIMENSION_ID = Identifier.of("creditmod", "work");
+    private static final RegistryKey<World> WORK_DIMENSION =
+        RegistryKey.of(RegistryKeys.WORLD, WORK_DIMENSION_ID);
+    private static final Map<String, WorkSession> ACTIVE = new HashMap<>();
+    private static final Map<String, PendingPenalty> PENDING = new HashMap<>();
+    private static final int PLOT_RADIUS = 15;
+    private static final int FLOOR_Y = 63;
+    private static int saveTicker;
 
     private WorkManager() {}
 
     public static synchronized void load(MinecraftServer server) {
         ACTIVE.clear();
+        PENDING.clear();
         Path file = file(server);
         if (!Files.exists(file)) return;
         try (Reader reader = Files.newBufferedReader(file)) {
             SaveData data = GSON.fromJson(reader, SaveData.class);
-            if (data != null && data.active != null) ACTIVE.putAll(data.active);
+            if (data != null) {
+                if (data.active != null) ACTIVE.putAll(data.active);
+                if (data.pending != null) PENDING.putAll(data.pending);
+            }
         } catch (Exception e) {
-            System.err.println("[CreditMod] Не удалось загрузить прогресс работ: " + e.getMessage());
+            System.err.println("[CreditMod] Не удалось загрузить наказания: " + e.getMessage());
         }
     }
 
     public static synchronized void save(MinecraftServer server) {
+        if (server == null) return;
         try {
             Path file = file(server);
             Files.createDirectories(file.getParent());
             SaveData data = new SaveData();
             data.active = new HashMap<>(ACTIVE);
-            try (Writer writer = Files.newBufferedWriter(file)) { GSON.toJson(data, writer); }
+            data.pending = new HashMap<>(PENDING);
+            try (Writer writer = Files.newBufferedWriter(file)) {
+                GSON.toJson(data, writer);
+            }
         } catch (Exception e) {
-            System.err.println("[CreditMod] Не удалось сохранить прогресс работ: " + e.getMessage());
+            System.err.println("[CreditMod] Не удалось сохранить наказания: " + e.getMessage());
         }
     }
 
@@ -51,92 +85,355 @@ public final class WorkManager {
         return server.getSavePath(WorldSavePath.ROOT).resolve("creditmod-work.json");
     }
 
-    public static synchronized int start(ServerPlayerEntity player, String organization) {
+    /** Called only when a tagged collector belonging to this player deals the fatal blow. */
+    public static synchronized void prepareDeath(ServerPlayerEntity player,
+                                                  net.minecraft.entity.damage.DamageSource source) {
+        Entity attacker = source.getAttacker();
+        if (!(attacker instanceof ZombieEntity zombie)
+            || !zombie.getCommandTags().contains("creditmod_collector")
+            || !zombie.getCommandTags().contains("creditmod_collector_owner_" + player.getUuid())) {
+            return;
+        }
+
+        String organization = zombie.getCommandTags().stream()
+            .filter(tag -> tag.startsWith("creditmod_collector_org_"))
+            .map(tag -> tag.substring("creditmod_collector_org_".length()))
+            .findFirst().orElse(null);
+        if (organization == null) return;
+
         DebtRecord debt = CreditStorage.get(player.getUuid(), organization);
-        if (debt == null) {
-            player.sendMessage(Text.literal("§cВ этой организации нет активного долга."), false);
-            return 0;
-        }
-        ACTIVE.put(player.getUuid().toString(), new WorkProgress(organization, 0));
+        if (debt == null || debt.amount <= 0 || isNonReproducible(debt.itemId)) return;
+
+        PendingPenalty pending = new PendingPenalty();
+        pending.organization = organization;
+        pending.itemId = debt.itemId;
+        pending.principal = debt.principal;
+        pending.returnDimension = player.getServerWorld().getRegistryKey().getValue().toString();
+        pending.returnX = player.getX();
+        pending.returnY = player.getY();
+        pending.returnZ = player.getZ();
+        pending.returnYaw = player.getYaw();
+        pending.returnPitch = player.getPitch();
+        PENDING.put(player.getUuid().toString(), pending);
+
+        // The inventory is confiscated before vanilla death-drop processing.
+        player.getInventory().clear();
         save(player.getServer());
-        player.sendMessage(Text.literal("§eОтработка начата для " + organization
-            + ". Каждые 5 минут активной игры погашается 1 предмет долга. "
-            + "Мир не изменяется: блоки не ломаются и не ставятся. "
-            + "Команды: /credit work status, /credit work stop."), false);
-        return 1;
+        player.sendMessage(Text.literal("§4Взыскатели привели приговор в исполнение. После возрождения начнётся принудительная отработка."), false);
     }
 
-    public static synchronized int status(ServerPlayerEntity player) {
-        WorkProgress work = ACTIVE.get(player.getUuid().toString());
-        if (work == null) {
-            player.sendMessage(Text.literal("§7Сейчас отработка не активна."), false);
-            return 0;
+    private static boolean isNonReproducible(String itemId) {
+        if (itemId == null) return true;
+        return itemId.equals("minecraft:elytra")
+            || itemId.equals("minecraft:dragon_egg")
+            || itemId.equals("minecraft:bedrock")
+            || itemId.equals("minecraft:spawner")
+            || itemId.equals("minecraft:reinforced_deepslate")
+            || itemId.equals("minecraft:barrier")
+            || itemId.equals("minecraft:command_block")
+            || itemId.equals("minecraft:structure_block")
+            || itemId.equals("minecraft:jigsaw")
+            || itemId.equals("minecraft:light");
+    }
+
+    public static synchronized void afterRespawn(ServerPlayerEntity player) {
+        startPending(player);
+    }
+
+    public static synchronized void onJoin(ServerPlayerEntity player) {
+        String key = player.getUuid().toString();
+        if (PENDING.containsKey(key)) {
+            startPending(player);
+            return;
         }
-        DebtRecord debt = CreditStorage.get(player.getUuid(), work.organization);
-        if (debt == null) {
-            ACTIVE.remove(player.getUuid().toString());
+        WorkSession session = ACTIVE.get(key);
+        if (session != null) {
+            ServerWorld workWorld = player.getServer().getWorld(WORK_DIMENSION);
+            if (workWorld != null) {
+                ensureStructure(workWorld, player.getUuid(), session);
+                player.getInventory().clear();
+                giveWorkTool(player, session);
+                player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
+                    session.plotZ + 10.5, 180.0F, 0.0F);
+            }
+        }
+    }
+
+    private static void startPending(ServerPlayerEntity player) {
+        String key = player.getUuid().toString();
+        PendingPenalty pending = PENDING.remove(key);
+        if (pending == null) return;
+
+        WorkSession session = new WorkSession();
+        session.organization = pending.organization;
+        session.itemId = pending.itemId;
+        session.returnDimension = pending.returnDimension;
+        session.returnX = pending.returnX;
+        session.returnY = pending.returnY;
+        session.returnZ = pending.returnZ;
+        session.returnYaw = pending.returnYaw;
+        session.returnPitch = pending.returnPitch;
+
+        long most = player.getUuid().getMostSignificantBits();
+        long least = player.getUuid().getLeastSignificantBits();
+        session.plotX = (int) Math.floorMod(most, 180_000L) * 128;
+        session.plotZ = (int) Math.floorMod(least, 180_000L) * 128;
+        ACTIVE.put(key, session);
+
+        ServerWorld workWorld = player.getServer().getWorld(WORK_DIMENSION);
+        if (workWorld == null) {
+            // Keep the session saved; it will be retried on the next join/tick.
             save(player.getServer());
-            player.sendMessage(Text.literal("§aДолг уже погашен; отработка завершена."), false);
-            return 1;
+            player.sendMessage(Text.literal("§cРабочее измерение ещё не загружено. Наказание сохранено и будет применено при следующем входе."), false);
+            return;
         }
-        long seconds = (TICKS_PER_REPAYMENT - work.progressTicks + 19) / 20;
-        player.sendMessage(Text.literal("§6Отработка: §e" + work.organization + "§7 | До следующего погашения: "
-            + seconds + " сек. активной игры | Остаток долга: " + debt.amount + " " + debt.itemId), false);
-        return 1;
+
+        ensureStructure(workWorld, player.getUuid(), session);
+        player.getInventory().clear();
+        giveWorkTool(player, session);
+        player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
+            session.plotZ + 10.5, 180.0F, 0.0F);
+        player.sendMessage(Text.literal("§cТы отправлен на принудительную отработку долга перед " +
+            session.organization + ". Добывай отмеченные блоки; каждый добытый блок уменьшает долг на единицу."), false);
+        save(player.getServer());
     }
 
-    public static synchronized int stop(ServerPlayerEntity player) {
-        WorkProgress removed = ACTIVE.remove(player.getUuid().toString());
-        save(player.getServer());
-        player.sendMessage(Text.literal(removed == null ? "§7Отработка не была активна."
-            : "§eОтработка приостановлена. Уже погашенный долг сохранён."), false);
-        return 1;
+    private static void ensureStructure(ServerWorld world, UUID owner, WorkSession session) {
+        world.getGameRules().get(GameRules.DO_TILE_DROPS).set(false, world.getServer());
+        if (session.generated) return;
+
+        int cx = session.plotX;
+        int cz = session.plotZ;
+        BlockState floor = Blocks.STONE_BRICKS.getDefaultState();
+        BlockState wall = Blocks.DEEPSLATE_BRICKS.getDefaultState();
+        for (int x = -PLOT_RADIUS; x <= PLOT_RADIUS; x++) {
+            for (int z = -PLOT_RADIUS; z <= PLOT_RADIUS; z++) {
+                world.setBlockState(new BlockPos(cx + x, FLOOR_Y, cz + z), floor, Block.NOTIFY_ALL);
+                if (Math.abs(x) == PLOT_RADIUS || Math.abs(z) == PLOT_RADIUS) {
+                    for (int y = FLOOR_Y + 1; y <= FLOOR_Y + 7; y++) {
+                        world.setBlockState(new BlockPos(cx + x, y, cz + z), wall, Block.NOTIFY_ALL);
+                    }
+                }
+            }
+        }
+        // A roof and a sealed perimeter make the work site isolated from the rest of the dimension.
+        for (int x = -PLOT_RADIUS; x <= PLOT_RADIUS; x++) {
+            for (int z = -PLOT_RADIUS; z <= PLOT_RADIUS; z++) {
+                world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 8, cz + z),
+                    Blocks.GLASS.getDefaultState(), Block.NOTIFY_ALL);
+            }
+        }
+
+        Block target = targetBlock(session.itemId);
+        if (target != null) {
+            BlockState targetState = target.getDefaultState();
+            for (int x : new int[]{-8, -4, 0, 4, 8}) {
+                for (int y = 0; y < 3; y++) {
+                    world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1 + y, cz - 12),
+                        targetState, Block.NOTIFY_ALL);
+                }
+            }
+        }
+        // Interior lighting and a clear spawn pad.
+        for (int x : new int[]{-12, 12}) {
+            for (int z : new int[]{-12, 12}) {
+                world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz + z),
+                    Blocks.LANTERN.getDefaultState(), Block.NOTIFY_ALL);
+            }
+        }
+        session.generated = true;
+    }
+
+    private static Block targetBlock(String itemId) {
+        Identifier id = Identifier.tryParse(itemId);
+        if (id == null) return null;
+        Item item = Registries.ITEM.get(id);
+        if (!(item instanceof net.minecraft.item.BlockItem blockItem)) return null;
+        Block block = blockItem.getBlock();
+        return block == Blocks.AIR ? null : block;
+    }
+
+    public static synchronized boolean canBreak(World world, Entity player, BlockPos pos, BlockState state) {
+        if (!WORK_DIMENSION.equals(world.getRegistryKey())) return true;
+        if (!(player instanceof ServerPlayerEntity serverPlayer)) return false;
+        WorkSession session = ACTIVE.get(serverPlayer.getUuid().toString());
+        if (session == null) return false;
+        Block target = targetBlock(session.itemId);
+        return target != null && state.isOf(target)
+            && Math.abs(pos.getX() - session.plotX) <= PLOT_RADIUS
+            && Math.abs(pos.getZ() - session.plotZ) <= PLOT_RADIUS
+            && pos.getY() > FLOOR_Y && pos.getY() < FLOOR_Y + 8;
+    }
+
+    public static synchronized void onBlockBroken(World world, Entity player, BlockPos pos, BlockState state) {
+        if (!WORK_DIMENSION.equals(world.getRegistryKey())
+            || !(player instanceof ServerPlayerEntity serverPlayer)) return;
+        WorkSession session = ACTIVE.get(serverPlayer.getUuid().toString());
+        if (session == null) return;
+        Block target = targetBlock(session.itemId);
+        if (target == null || !state.isOf(target)) return;
+
+        DebtRecord debt = CreditStorage.get(serverPlayer.getUuid(), session.organization);
+        if (debt == null) {
+            finish(serverPlayer, session);
+            return;
+        }
+        debt.amount = Math.max(0, debt.amount - 1);
+        CreditStorage.save(serverPlayer.getServer());
+        if (debt.amount == 0) {
+            CreditStorage.remove(serverPlayer.getUuid(), session.organization);
+            finish(serverPlayer, session);
+        } else {
+            serverPlayer.sendMessage(Text.literal("§eОтработка: §f" + debt.amount +
+                " §7блоков осталось. Организация: §e" + session.organization), true);
+        }
+    }
+
+    public static synchronized boolean allowDamage(Entity entity) {
+        return !(entity instanceof ServerPlayerEntity player)
+            || !WORK_DIMENSION.equals(player.getWorld().getRegistryKey());
     }
 
     public static synchronized void tick(MinecraftServer server) {
-        boolean changed = false;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            WorkProgress work = ACTIVE.get(player.getUuid().toString());
-            if (work == null || player.isSpectator() || player.isCreative()) continue;
-            DebtRecord debt = CreditStorage.get(player.getUuid(), work.organization);
-            if (debt == null) {
-                ACTIVE.remove(player.getUuid().toString());
-                player.sendMessage(Text.literal("§aДолг полностью погашен. Отработка завершена."), false);
-                changed = true;
+        ServerWorld workWorld = server.getWorld(WORK_DIMENSION);
+        if (workWorld == null) return;
+        workWorld.getGameRules().get(GameRules.DO_TILE_DROPS).set(false, server);
+
+        Iterator<Map.Entry<String, WorkSession>> iterator = ACTIVE.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, WorkSession> entry = iterator.next();
+            UUID uuid;
+            try { uuid = UUID.fromString(entry.getKey()); }
+            catch (IllegalArgumentException ignored) { iterator.remove(); continue; }
+
+            ServerPlayerEntity player = server.getPlayerManager().getPlayer(uuid);
+            WorkSession session = entry.getValue();
+            if (player == null) continue;
+
+            DebtRecord debt = CreditStorage.get(uuid, session.organization);
+            if (debt == null || debt.amount <= 0) {
+                finish(player, session);
                 continue;
             }
-            work.progressTicks++;
-            changed = true;
-            if (work.progressTicks >= TICKS_PER_REPAYMENT) {
-                work.progressTicks = 0;
-                debt.amount = Math.max(0, debt.amount - 1);
-                if (debt.amount == 0) {
-                    CreditStorage.remove(player.getUuid(), work.organization);
-                    ACTIVE.remove(player.getUuid().toString());
-                    player.sendMessage(Text.literal("§aОтработка завершена: долг в " + work.organization + " погашен полностью."), false);
-                } else {
-                    player.sendMessage(Text.literal("§aОтработка засчитана: погашен 1 предмет. Остаток: "
-                        + debt.amount + " " + debt.itemId + "."), false);
+
+            if (!WORK_DIMENSION.equals(player.getWorld().getRegistryKey())
+                || Math.abs(player.getX() - session.plotX) > PLOT_RADIUS - 2
+                || Math.abs(player.getZ() - session.plotZ) > PLOT_RADIUS - 2
+                || player.getY() < FLOOR_Y || player.getY() > FLOOR_Y + 7) {
+                player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
+                    session.plotZ + 10.5, 180.0F, 0.0F);
+            }
+
+            keepOnlyWorkTool(player, session);
+            Block target = targetBlock(session.itemId);
+            if (target != null) {
+                BlockState state = target.getDefaultState();
+                for (int x : new int[]{-8, -4, 0, 4, 8}) {
+                    for (int y = 0; y < 3; y++) {
+                        BlockPos targetPos = new BlockPos(session.plotX + x, FLOOR_Y + 1 + y, session.plotZ - 12);
+                        if (workWorld.getBlockState(targetPos).isAir()) {
+                            workWorld.setBlockState(targetPos, state, Block.NOTIFY_ALL);
+                        }
+                    }
                 }
-                CreditStorage.save(server);
             }
         }
-        if (changed && ++saveTicker >= 200) {
+
+        if (++saveTicker >= 200) {
             saveTicker = 0;
             save(server);
         }
     }
 
-    private static final class WorkProgress {
-        String organization;
-        int progressTicks;
-        WorkProgress(String organization, int progressTicks) {
-            this.organization = organization;
-            this.progressTicks = progressTicks;
+    private static void keepOnlyWorkTool(ServerPlayerEntity player, WorkSession session) {
+        Identifier toolId = Identifier.tryParse(session.toolItemId);
+        Item tool = toolId == null ? Items.AIR : Registries.ITEM.get(toolId);
+        for (int i = 0; i < player.getInventory().size(); i++) {
+            ItemStack stack = player.getInventory().getStack(i);
+            if (stack.isEmpty()) continue;
+            if (stack.getItem() == tool) {
+                if (stack.isDamageable()) stack.setDamage(0);
+            } else {
+                stack.setCount(0);
+            }
         }
+        player.getInventory().markDirty();
+        if (player.getInventory().getMainHandStack().isEmpty()) giveWorkTool(player, session);
+    }
+
+    private static void giveWorkTool(ServerPlayerEntity player, WorkSession session) {
+        ItemStack tool = new ItemStack(workTool(session));
+        session.toolItemId = Registries.ITEM.getId(tool.getItem()).toString();
+        tool.setDamage(0);
+        player.getInventory().insertStack(tool);
+        player.getInventory().markDirty();
+    }
+
+    private static Item workTool(WorkSession session) {
+        Block block = targetBlock(session.itemId);
+        int tier = session.principal <= 5 ? 0 : session.principal <= 10 ? 1
+            : session.principal <= 15 ? 2 : session.principal <= 20 ? 3 : 4;
+        boolean axe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.MINEABLE_WITH_AXE);
+        boolean shovel = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.MINEABLE_WITH_SHOVEL);
+        boolean hoe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.MINEABLE_WITH_HOE);
+        if (axe) return switch (tier) {
+            case 0 -> Items.WOODEN_AXE; case 1 -> Items.STONE_AXE; case 2 -> Items.GOLDEN_AXE;
+            case 3 -> Items.IRON_AXE; default -> Items.DIAMOND_AXE;
+        };
+        if (shovel) return switch (tier) {
+            case 0 -> Items.WOODEN_SHOVEL; case 1 -> Items.STONE_SHOVEL; case 2 -> Items.GOLDEN_SHOVEL;
+            case 3 -> Items.IRON_SHOVEL; default -> Items.DIAMOND_SHOVEL;
+        };
+        if (hoe) return switch (tier) {
+            case 0 -> Items.WOODEN_HOE; case 1 -> Items.STONE_HOE; case 2 -> Items.GOLDEN_HOE;
+            case 3 -> Items.IRON_HOE; default -> Items.DIAMOND_HOE;
+        };
+        return switch (tier) {
+            case 0 -> Items.WOODEN_PICKAXE; case 1 -> Items.STONE_PICKAXE; case 2 -> Items.GOLDEN_PICKAXE;
+            case 3 -> Items.IRON_PICKAXE; default -> Items.DIAMOND_PICKAXE;
+        };
+    }
+
+    private static void finish(ServerPlayerEntity player, WorkSession session) {
+        ACTIVE.remove(player.getUuid().toString());
+        player.getInventory().clear();
+        ServerWorld returnWorld = worldFromId(player.getServer(), session.returnDimension);
+        if (returnWorld == null) returnWorld = player.getServer().getOverworld();
+        player.teleport(returnWorld, session.returnX, session.returnY, session.returnZ,
+            session.returnYaw, session.returnPitch);
+        player.sendMessage(Text.literal("§aДолг погашен. Наказание завершено; ты возвращён в место смерти."), false);
+        CreditStorage.save(player.getServer());
+        save(player.getServer());
+    }
+
+    private static ServerWorld worldFromId(MinecraftServer server, String id) {
+        Identifier identifier = Identifier.tryParse(id);
+        if (identifier == null) return null;
+        return server.getWorld(RegistryKey.of(RegistryKeys.WORLD, identifier));
+    }
+
+    private static final class WorkSession {
+        String organization;
+        String itemId;
+        String toolItemId;
+        String returnDimension;
+        double returnX, returnY, returnZ;
+        float returnYaw, returnPitch;
+        int plotX, plotZ;
+        boolean generated;
+    }
+
+    private static final class PendingPenalty {
+        String organization;
+        String itemId;
+        long principal;
+        String returnDimension;
+        double returnX, returnY, returnZ;
+        float returnYaw, returnPitch;
     }
 
     private static final class SaveData {
-        Map<String, WorkProgress> active = new HashMap<>();
+        Map<String, WorkSession> active = new HashMap<>();
+        Map<String, PendingPenalty> pending = new HashMap<>();
     }
 }
