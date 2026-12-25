@@ -3,15 +3,23 @@ package ru.moldava.creditmod.client;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
+import ru.moldava.creditmod.CreditNetworking;
 
 public final class CreditModClient implements ClientModInitializer {
     private static KeyBinding openDebtsKey;
 
     @Override
     public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(CreditNetworking.OpenCreditPayload.ID, (payload, context) -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            client.execute(() -> client.setScreen(new NpcCreditScreen(payload.organization(), payload.bank())));
+        });
+
         openDebtsKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.creditmod.open_debts",
                 InputUtil.Type.KEYSYM,
