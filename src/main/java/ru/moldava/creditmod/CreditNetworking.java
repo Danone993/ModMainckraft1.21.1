@@ -18,7 +18,7 @@ public final class CreditNetworking {
         PayloadTypeRegistry.playC2S().register(CreditActionPayload.ID, CreditActionPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(CreditStatusRequestPayload.ID, CreditStatusRequestPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(CreditActionPayload.ID, (payload, context) ->
-            CreditMod.handleGuiAction(context.player(), payload.organization(), payload.amount(), payload.action()));
+            CreditMod.handleGuiAction(context.player(), payload.organization(), payload.itemId(), payload.amount(), payload.action()));
         ServerPlayNetworking.registerGlobalReceiver(CreditStatusRequestPayload.ID, (payload, context) -> {
             ServerPlayerEntity player = context.player();
             StringBuilder summary = new StringBuilder();
@@ -41,10 +41,11 @@ public final class CreditNetworking {
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
 
-    public record CreditActionPayload(String organization, int amount, int action) implements CustomPayload {
+    public record CreditActionPayload(String organization, String itemId, int amount, int action) implements CustomPayload {
         public static final Id<CreditActionPayload> ID = new Id<>(Identifier.of("creditmod", "credit_action"));
         public static final PacketCodec<RegistryByteBuf, CreditActionPayload> CODEC = PacketCodec.tuple(
             PacketCodecs.STRING, CreditActionPayload::organization,
+            PacketCodecs.STRING, CreditActionPayload::itemId,
             PacketCodecs.VAR_INT, CreditActionPayload::amount,
             PacketCodecs.VAR_INT, CreditActionPayload::action,
             CreditActionPayload::new
