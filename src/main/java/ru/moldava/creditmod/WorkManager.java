@@ -288,15 +288,9 @@ public final class WorkManager {
         }
 
         if ("garden".equals(session.workType)) {
-            for (int x : new int[]{-10, -5, 5, 10}) {
-                for (int z = -8; z <= 8; z += 2) {
-                    world.setBlockState(new BlockPos(cx + x, FLOOR_Y + 1, cz + z),
-                        Blocks.FARMLAND.getDefaultState(), Block.NOTIFY_ALL);
-                    // Each crop row has adjacent water, so farmland stays hydrated.
-                    world.setBlockState(new BlockPos(cx + x + 1, FLOOR_Y + 1, cz + z),
-                        Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
-                }
-            }
+            // A connected farm field: long crop rows with irrigation channels every five blocks.
+            // refillTargetBlocks builds and plants the same layout for every expansion level.
+            buildCropBeds(world, session);
         } else if ("forest".equals(session.workType)) {
             // Decorative saplings and canopy; the debt-bearing trunks are supplied by refillTargetBlocks.
             for (int x : new int[]{-9, -4, 4, 9}) {
@@ -504,21 +498,7 @@ public final class WorkManager {
     private static void refillTargetBlocks(ServerWorld world, WorkSession session) {
         Block crop = cropBlockForItem(session.itemId);
         if (crop != null) {
-            // Replant the exact crop item on hydrated farmland after each harvest.
-            for (int level = 0; level <= session.expansionLevel; level++) {
-                int rowZ = -8 - level * 8;
-                for (int x : new int[]{-10, -5, 5, 10}) {
-                    for (int row = 0; row < 5; row++) {
-                        BlockPos soil = new BlockPos(session.plotX + x, FLOOR_Y + 1,
-                            session.plotZ + rowZ + row * 2);
-                        BlockPos plant = soil.up();
-                        if (world.getBlockState(soil).isOf(Blocks.FARMLAND)
-                            && world.getBlockState(plant).isAir()) {
-                            world.setBlockState(plant, crop.getDefaultState(), Block.NOTIFY_ALL);
-                        }
-                    }
-                }
-            }
+            buildCropBeds(world, session);
             return;
         }
         Block target = targetBlock(session.itemId);
@@ -570,6 +550,33 @@ public final class WorkManager {
         }
     }
 
+    private static void buildCropBeds(ServerWorld world, WorkSession session) {
+        Block crop = cropBlockForItem(session.itemId);
+        if (crop == null) return;
+        for (int level = 0; level <= session.expansionLevel; level++) {
+            int startZ = -12 - level * 8;
+            for (int z = 0; z < 6; z++) {
+                for (int x = -10; x <= 10; x++) {
+                    BlockPos soil = new BlockPos(session.plotX + x, FLOOR_Y + 1,
+                        session.plotZ + startZ + z);
+                    BlockPos plant = soil.up();
+                    // Irrigation channels run along the full length of the field.
+                    if (Math.floorMod(x + 10, 5) == 0) {
+                        world.setBlockState(soil, Blocks.WATER.getDefaultState(), Block.NOTIFY_ALL);
+                        if (!world.getBlockState(plant).isAir()) {
+                            world.setBlockState(plant, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+                        }
+                    } else {
+                        world.setBlockState(soil, Blocks.FARMLAND.getDefaultState(), Block.NOTIFY_ALL);
+                        if (world.getBlockState(plant).isAir()) {
+                            world.setBlockState(plant, crop.getDefaultState(), Block.NOTIFY_ALL);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private static Block targetBlock(String itemId) {
         Identifier id = Identifier.tryParse(itemId);
         if (id == null) return null;
@@ -615,11 +622,12 @@ public final class WorkManager {
         session.cropGrowthTicker = 0;
 
         for (int level = 0; level <= session.expansionLevel; level++) {
-            int rowZ = -8 - level * 8;
-            for (int x : new int[]{-10, -5, 5, 10}) {
-                for (int row = 0; row < 5; row++) {
+            int startZ = -12 - level * 8;
+            for (int z = 0; z < 6; z++) {
+                for (int x = -10; x <= 10; x++) {
+                    if (Math.floorMod(x + 10, 5) == 0) continue;
                     BlockPos plant = new BlockPos(session.plotX + x, FLOOR_Y + 2,
-                        session.plotZ + rowZ + row * 2);
+                        session.plotZ + startZ + z);
                     BlockState state = world.getBlockState(plant);
                     if (state.getBlock() != crop) continue;
                     if (state.getBlock() instanceof CropBlock && state.contains(CropBlock.AGE)) {
@@ -793,6 +801,10 @@ public final class WorkManager {
     }
 
     private static void keepOnlyWorkTool(ServerPlayerEntity player, WorkSession session) {
+        String correctToolId = Registries.ITEM.getId(workTool(session)).toString();
+        // Re-evaluate the professional tool from the actual debt item; discard stale tools
+        // saved by earlier versions (e.g. a pickaxe left over for a crop debt).
+        if (!correctToolId.equals(session.toolItemId)) session.toolItemId = correctToolId;
         Identifier toolId = Identifier.tryParse(session.toolItemId);
         Identifier debtItemId = Identifier.tryParse(session.itemId);
         Item tool = toolId == null ? Items.AIR : Registries.ITEM.get(toolId);
