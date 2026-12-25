@@ -365,8 +365,9 @@ public final class CreditMod implements ModInitializer {
             player.sendMessage(Text.literal("§cВозьми в основную руку предмет, который хочешь занять."), false);
             return 0;
         }
-        if (!(held.getItem() instanceof BlockItem)) {
-            player.sendMessage(Text.literal("§cВ этой версии займы доступны только для строительных блоков."), false);
+        String requestedItemId = Registries.ITEM.getId(held.getItem()).toString();
+        if (!(held.getItem() instanceof BlockItem) && !WorkManager.supportsMobDropItem(requestedItemId)) {
+            player.sendMessage(Text.literal("§cЭтот предмет нельзя взять в долг: доступны строительные блоки и поддерживаемые ресурсы мобов (кости, нить, порох, кожа и другие)." ), false);
             return 0;
         }
         boolean bank = organization.startsWith("bank_");
