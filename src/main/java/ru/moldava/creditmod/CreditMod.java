@@ -19,7 +19,11 @@ import net.minecraft.command.CommandSource;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnGroup;
+import net.minecraft.registry.Registry;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.entity.passive.VillagerEntity;
+import net.minecraft.entity.mob.ZombieEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.world.Heightmap;
 import net.minecraft.util.math.Box;
@@ -46,6 +50,7 @@ import java.util.UUID;
 
 public final class CreditMod implements ModInitializer {
     public static final String MOD_ID = "creditmod";
+    public static final EntityType<CollectorEntity> COLLECTOR_ENTITY = Registry.register(Registries.ENTITY_TYPE, Identifier.of(MOD_ID, "collector"), EntityType.Builder.create(CollectorEntity::new, SpawnGroup.MONSTER).dimensions(0.6F, 1.95F).build("creditmod:collector"));
     private static final Set<String> ORGANIZATIONS = Set.of(
         "mfo_plains", "mfo_forest", "mfo_desert", "mfo_taiga", "mfo_savanna",
         "mfo_jungle", "mfo_swamp", "mfo_snowy_mountains",
@@ -62,6 +67,7 @@ public final class CreditMod implements ModInitializer {
     @Override
     public void onInitialize() {
         CreditNetworking.registerServer();
+        FabricDefaultAttributeRegistry.register(COLLECTOR_ENTITY, ZombieEntity.createZombieAttributes());
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             CreditStorage.load(server);
             WorkManager.load(server);
