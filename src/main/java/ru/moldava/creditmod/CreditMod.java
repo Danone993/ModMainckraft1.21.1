@@ -53,6 +53,8 @@ public final class CreditMod implements ModInitializer {
     private static long phaseTicks = 0;
     private static long totalTicks = 0;
     private static boolean day = true;
+
+    public static boolean isNight() { return !day; }
     private static final Map<UUID, HomeSelection> HOME_SELECTIONS = new HashMap<>();
     private static long organizationScanTicks = 0;
 
