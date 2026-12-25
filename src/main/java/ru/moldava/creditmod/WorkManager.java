@@ -395,6 +395,9 @@ public final class WorkManager {
         WorkSession session = ACTIVE.get(serverPlayer.getUuid().toString());
         if (session == null) return false;
         Block target = targetBlock(session.itemId);
+        // Only the assigned, loan-share-tier tool may mine the debt resource.
+        ItemStack held = serverPlayer.getMainHandStack();
+        if (held.isEmpty() || !held.isOf(workTool(session))) return false;
         return target != null && state.isOf(target)
             && Math.abs(pos.getX() - session.plotX) <= plotRadius(session)
             && Math.abs(pos.getZ() - session.plotZ) <= plotRadius(session)
@@ -422,6 +425,10 @@ public final class WorkManager {
 
     public static synchronized boolean isWorking(UUID playerId) {
         return ACTIVE.containsKey(playerId.toString());
+    }
+
+    public static boolean isWorkWorld(World world) {
+        return WORK_DIMENSION.equals(world.getRegistryKey());
     }
 
     public static synchronized boolean allowDamage(Entity entity) {
