@@ -157,7 +157,9 @@ public final class WorkManager {
                 ensureStructure(workWorld, player.getUuid(), session);
                 DebtRecord currentDebt = CreditStorage.get(player.getUuid(), session.organization);
                 if (currentDebt != null) expandToLevel(workWorld, session, currentDebt.amount);
+                player.closeHandledScreen();
                 player.getInventory().clear();
+                player.getEnderChestInventory().clear();
                 giveWorkTool(player, session);
                 player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
                     session.plotZ + 10.5, 180.0F, 0.0F);
@@ -197,7 +199,9 @@ public final class WorkManager {
         ensureStructure(workWorld, player.getUuid(), session);
         DebtRecord currentDebt = CreditStorage.get(player.getUuid(), session.organization);
         if (currentDebt != null) expandToLevel(workWorld, session, currentDebt.amount);
+        player.closeHandledScreen();
         player.getInventory().clear();
+        player.getEnderChestInventory().clear();
         giveWorkTool(player, session);
         player.teleport(workWorld, session.plotX + 0.5, FLOOR_Y + 1.0,
             session.plotZ + 10.5, 180.0F, 0.0F);
@@ -370,7 +374,7 @@ public final class WorkManager {
         if (!(created instanceof MobEntity mob)) return;
 
         int[][] offsets = {{-4, -3}, {4, -3}, {-4, 3}, {4, 3}};
-        int slot = (int) (session.mobSpawnTicker % offsets.length);
+        int slot = session.mobSpawnIndex++ % offsets.length;
         BlockPos spawn = new BlockPos(session.plotX + offsets[slot][0], FLOOR_Y + 1,
             session.plotZ + offsets[slot][1]);
         mob.refreshPositionAndAngles(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5,
@@ -712,6 +716,7 @@ public final class WorkManager {
         int plotX, plotZ;
         int expansionLevel;
         int mobSpawnTicker;
+        int mobSpawnIndex;
         boolean generated;
     }
 
