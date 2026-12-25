@@ -464,6 +464,12 @@ public final class CreditMod implements ModInitializer {
     }
 
     private static void tick(MinecraftServer server) {
+        organizationScanTicks++;
+        if (organizationScanTicks >= 200) {
+            organizationScanTicks = 0;
+            generateNearbyOrganizations(server);
+            CollectorManager.tick(server);
+        }
         phaseTicks++;
         totalTicks++;
         if (totalTicks % 3 == 0) {
