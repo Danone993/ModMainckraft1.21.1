@@ -14,9 +14,21 @@ public final class CreditNetworking {
 
     public static void registerServer() {
         PayloadTypeRegistry.playS2C().register(OpenCreditPayload.ID, OpenCreditPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(CreditStatusPayload.ID, CreditStatusPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(CreditActionPayload.ID, CreditActionPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(CreditStatusRequestPayload.ID, CreditStatusRequestPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(CreditActionPayload.ID, (payload, context) ->
             CreditMod.handleGuiAction(context.player(), payload.organization(), payload.amount(), payload.action()));
+        ServerPlayNetworking.registerGlobalReceiver(CreditStatusRequestPayload.ID, (payload, context) -> {
+            ServerPlayerEntity player = context.player();
+            StringBuilder summary = new StringBuilder();
+            for (DebtRecord debt : CreditStorage.getAll(player.getUuid())) {
+                summary.append(debt.organization).append(": ").append(debt.amount)
+                    .append(" × ").append(debt.itemId).append("\\n");
+            }
+            if (summary.isEmpty()) summary.append("Активных займов нет.");
+            ServerPlayNetworking.send(player, new CreditStatusPayload(summary.toString()));
+        });
     }
 
     public record OpenCreditPayload(String organization, boolean bank) implements CustomPayload {
@@ -39,4 +51,19 @@ public final class CreditNetworking {
         );
         @Override public Id<? extends CustomPayload> getId() { return ID; }
     }
+    public record CreditStatusRequestPayload() implements CustomPayload {
+        public static final Id<CreditStatusRequestPayload> ID = new Id<>(Identifier.of("creditmod", "credit_status_request"));
+        public static final CreditStatusRequestPayload INSTANCE = new CreditStatusRequestPayload();
+        public static final PacketCodec<RegistryByteBuf, CreditStatusRequestPayload> CODEC = PacketCodec.unit(INSTANCE);
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+
+    public record CreditStatusPayload(String summary) implements CustomPayload {
+        public static final Id<CreditStatusPayload> ID = new Id<>(Identifier.of("creditmod", "credit_status"));
+        public static final PacketCodec<RegistryByteBuf, CreditStatusPayload> CODEC = PacketCodec.tuple(
+            PacketCodecs.STRING, CreditStatusPayload::summary, CreditStatusPayload::new
+        );
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+
 }
