@@ -15,6 +15,13 @@ public final class CreditModClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(CreditNetworking.CreditStatusPayload.ID, (payload, context) -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            client.execute(() -> {
+                if (client.currentScreen instanceof CreditScreen screen) screen.updateSummary(payload.summary());
+            });
+        });
+
         ClientPlayNetworking.registerGlobalReceiver(CreditNetworking.OpenCreditPayload.ID, (payload, context) -> {
             MinecraftClient client = MinecraftClient.getInstance();
             client.execute(() -> client.setScreen(new NpcCreditScreen(payload.organization(), payload.bank())));
