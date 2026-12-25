@@ -18,6 +18,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.RegistryKeys;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -417,7 +418,7 @@ public final class CreditMod implements ModInitializer {
         for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
             if (player.getServerWorld() != world) continue;
             BlockPos playerPos = player.getBlockPos();
-            Identifier biomeId = Registries.BIOME.getId(world.getBiome(playerPos).value());
+            Identifier biomeId = world.getRegistryManager().get(RegistryKeys.BIOME).getId(world.getBiome(playerPos).value());
             String path = biomeId.getPath();
             String mfoId = mfoForBiome(path);
             if (mfoId == null) continue;
