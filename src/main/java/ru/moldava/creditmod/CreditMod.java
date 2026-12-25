@@ -9,7 +9,6 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
-import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.passive.VillagerEntity;
@@ -56,12 +55,6 @@ public final class CreditMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> { CreditStorage.load(server); WorkManager.load(server); });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> { CreditStorage.save(server); WorkManager.save(server); });
         ServerTickEvents.END_SERVER_TICK.register(CreditMod::tick);
-
-        PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
-            if (!world.isClient && player instanceof ServerPlayerEntity serverPlayer) {
-                WorkManager.onBlockBroken(serverPlayer);
-            }
-        });
 
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
             if (!world.isClient && hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
@@ -505,6 +498,7 @@ public final class CreditMod implements ModInitializer {
     }
 
     private static void tick(MinecraftServer server) {
+        WorkManager.tick(server);
         organizationScanTicks++;
         if (organizationScanTicks >= 200) {
             organizationScanTicks = 0;
