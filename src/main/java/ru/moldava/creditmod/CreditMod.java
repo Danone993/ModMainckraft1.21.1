@@ -466,6 +466,22 @@ public final class CreditMod implements ModInitializer {
         return ORGANIZATIONS.contains(organization);
     }
 
+    private static final Set<String> CREATIVE_ONLY_ITEM_IDS = Set.of(
+        "minecraft:air", "minecraft:bedrock", "minecraft:barrier",
+        "minecraft:command_block", "minecraft:chain_command_block", "minecraft:repeating_command_block",
+        "minecraft:command_block_minecart", "minecraft:structure_block", "minecraft:structure_void",
+        "minecraft:jigsaw", "minecraft:light", "minecraft:debug_stick", "minecraft:knowledge_book",
+        "minecraft:spawner", "minecraft:end_portal_frame", "minecraft:end_portal",
+        "minecraft:player_head", "minecraft:player_wall_head", "minecraft:petrified_oak_slab"
+    );
+
+    private static boolean isBorrowableItem(Item item) {
+        if (item == Items.AIR) return false;
+        String id = Registries.ITEM.getId(item).toString();
+        if (CREATIVE_ONLY_ITEM_IDS.contains(id)) return false;
+        return !id.endsWith("_spawn_egg");
+    }
+
     private static int borrowSelected(ServerPlayerEntity player, String organization, String itemId, int amount) {
         if (WorkManager.isWorking(player.getUuid())) {
             player.sendMessage(Text.literal("§cНовые займы недоступны во время принудительной отработки."), false);
@@ -493,8 +509,8 @@ public final class CreditMod implements ModInitializer {
             player.sendMessage(Text.literal("§cВоздух нельзя взять в долг."), false);
             return 0;
         }
-        if (!(item instanceof BlockItem) && !WorkManager.supportsNonBlockWorkItem(itemId)) {
-            player.sendMessage(Text.literal("§cЭтот предмет нельзя взять в долг: доступны строительные блоки, поддерживаемые ресурсы мобов и сельскохозяйственные культуры."), false);
+        if (!isBorrowableItem(item)) {
+            player.sendMessage(Text.literal("§cЭтот предмет относится к творческим/служебным объектам и не выдаётся в займы."), false);
             return 0;
         }
         boolean bank = organization.startsWith("bank_");
@@ -550,8 +566,8 @@ public final class CreditMod implements ModInitializer {
             return 0;
         }
         String requestedItemId = Registries.ITEM.getId(held.getItem()).toString();
-        if (!(held.getItem() instanceof BlockItem) && !WorkManager.supportsNonBlockWorkItem(requestedItemId)) {
-            player.sendMessage(Text.literal("§cЭтот предмет нельзя взять в долг: доступны строительные блоки, поддерживаемые ресурсы мобов и сельскохозяйственные культуры." ), false);
+        if (!isBorrowableItem(held.getItem())) {
+            player.sendMessage(Text.literal("§cЭтот предмет относится к творческим/служебным объектам и не выдаётся в займы."), false);
             return 0;
         }
         boolean bank = organization.startsWith("bank_");
