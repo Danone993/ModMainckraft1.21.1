@@ -387,9 +387,9 @@ public final class WorkManager {
         Block block = targetBlock(session.itemId);
         int tier = session.principal <= 5 ? 0 : session.principal <= 10 ? 1
             : session.principal <= 15 ? 2 : session.principal <= 20 ? 3 : 4;
-        boolean axe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.MINEABLE_WITH_AXE);
-        boolean shovel = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.MINEABLE_WITH_SHOVEL);
-        boolean hoe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.MINEABLE_WITH_HOE);
+        boolean axe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.AXE_MINEABLE);
+        boolean shovel = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.SHOVEL_MINEABLE);
+        boolean hoe = block != null && block.getDefaultState().isIn(net.minecraft.registry.tag.BlockTags.HOE_MINEABLE);
         if (axe) return switch (tier) {
             case 0 -> Items.WOODEN_AXE; case 1 -> Items.STONE_AXE; case 2 -> Items.GOLDEN_AXE;
             case 3 -> Items.IRON_AXE; default -> Items.DIAMOND_AXE;
