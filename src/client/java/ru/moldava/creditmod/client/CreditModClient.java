@@ -6,6 +6,9 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.minecraft.client.render.entity.ZombieEntityRenderer;
+import ru.moldava.creditmod.CreditMod;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 import ru.moldava.creditmod.CreditNetworking;
@@ -15,6 +18,7 @@ public final class CreditModClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        EntityRendererRegistry.register(CreditMod.COLLECTOR_ENTITY, ZombieEntityRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(CreditNetworking.CreditStatusPayload.ID, (payload, context) -> {
             MinecraftClient client = MinecraftClient.getInstance();
             client.execute(() -> {
