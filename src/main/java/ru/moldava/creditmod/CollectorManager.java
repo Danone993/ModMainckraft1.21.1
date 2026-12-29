@@ -91,12 +91,35 @@ public final class CollectorManager {
         int stage = stageFromTags(zombie);
         if (stage < 2) return;
 
-        // Keep navigation alive if vanilla zombie AI has stalled on an obstacle or a
-        // narrow path. This supplements the custom block/jump routines below.
-        if (zombie.getNavigation().isIdle()) {
-            zombie.getNavigation().startMovingTo(target, stage >= 4 ? 1.20 : 1.0);
+        // Reacquire the target and refresh the path regularly. Vanilla zombie
+        // navigation remains responsible for ordinary terrain and melee combat;
+        // the rank logic below handles obstacles that normally stall that path.
+        double chaseSpeed = stage >= 5 ? 1.45 : stage >= 4 ? 1.30 : stage >= 2 ? 1.15 : 1.0;
+        if (zombie.getTarget() != target) zombie.setTarget(target);
+        if (zombie.getNavigation().isIdle() || zombie.age % 20 == 0) {
+            zombie.getNavigation().startMovingTo(target, chaseSpeed);
         }
         if (zombie.age % 10 != 0) return;
+
+        // Detect a genuine navigation stall instead of jumping or modifying blocks
+        // continuously. A moving collector resets its stall counter.
+        if (zombie.age % 40 == 0) {
+            String positionTag = zombie.getCommandTags().stream()
+                .filter(tag -> tag.startsWith("creditmod_collector_lastpos_"))
+                .findFirst().orElse(null);
+            String currentPosition = Math.round(zombie.getX() * 2) + "_"
+                + Math.round(zombie.getY() * 2) + "_" + Math.round(zombie.getZ() * 2);
+            int stalls = 0;
+            if (positionTag != null) {
+                String previous = positionTag.substring("creditmod_collector_lastpos_".length());
+                stalls = previous.equals(currentPosition) ? stallCount(zombie) + 1 : 0;
+            }
+            setStallState(zombie, currentPosition, stalls);
+            if (stalls >= 2) {
+                zombie.getJumpControl().setActive();
+                zombie.getNavigation().startMovingTo(target, chaseSpeed + 0.15);
+            }
+        }
 
         double dx = target.getX() - zombie.getX();
         double dz = target.getZ() - zombie.getZ();
@@ -175,6 +198,25 @@ public final class CollectorManager {
                 if (stage >= 5) zombie.getJumpControl().setActive();
             }
         }
+    }
+
+    private static int stallCount(ZombieEntity zombie) {
+        for (String tag : zombie.getCommandTags()) {
+            if (tag.startsWith("creditmod_collector_stalls_")) {
+                try { return Integer.parseInt(tag.substring("creditmod_collector_stalls_".length())); }
+                catch (NumberFormatException ignored) { return 0; }
+            }
+        }
+        return 0;
+    }
+
+    private static void setStallState(ZombieEntity zombie, String position, int stalls) {
+        for (String tag : zombie.getCommandTags().toArray(String[]::new)) {
+            if (tag.startsWith("creditmod_collector_lastpos_")
+                || tag.startsWith("creditmod_collector_stalls_")) zombie.removeCommandTag(tag);
+        }
+        zombie.addCommandTag("creditmod_collector_lastpos_" + position);
+        zombie.addCommandTag("creditmod_collector_stalls_" + Math.min(stalls, 5));
     }
 
     private static boolean isBreakableObstacle(ServerWorld world, BlockPos pos, BlockState state, int stage) {
