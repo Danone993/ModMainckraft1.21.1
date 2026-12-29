@@ -271,15 +271,14 @@ public final class CreditMod implements ModInitializer {
 
 
     private static List<String> organizationSuggestions(String filter) {
-        List<String> values = new java.util.ArrayList<>();
-        if ("all".equals(filter) || "bank".equals(filter)) {
-            values.addAll(List.of("Северный_банк", "Восточный_банк", "Южный_банк", "Западный_банк"));
-        }
-        if ("all".equals(filter) || "mfo".equals(filter)) {
-            values.addAll(List.of("МФО_равнин", "МФО_лесов", "МФО_пустынь", "МФО_тайги",
-                "МФО_саванны", "МФО_джунглей", "МФО_болот", "МФО_снежных_гор"));
-        }
-        return values;
+        // Brigadier word arguments are command identifiers: keep them ASCII/English.
+        // Localized organization names belong in screens and player-facing messages only.
+        return ORGANIZATIONS.stream()
+            .filter(id -> "all".equals(filter)
+                || ("mfo".equals(filter) && id.startsWith("mfo_"))
+                || ("bank".equals(filter) && id.startsWith("bank_")))
+            .sorted()
+            .toList();
     }
 
     private static String resolveOrganization(String value) {
