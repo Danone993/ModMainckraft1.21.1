@@ -50,7 +50,14 @@ import java.util.UUID;
 
 public final class CreditMod implements ModInitializer {
     public static final String MOD_ID = "creditmod";
-    public static final EntityType<CollectorEntity> COLLECTOR_ENTITY = Registry.register(Registries.ENTITY_TYPE, Identifier.of(MOD_ID, "collector"), EntityType.Builder.create(CollectorEntity::new, SpawnGroup.MONSTER).dimensions(0.6F, 1.95F).build("creditmod:collector"));
+    public static final EntityType<MfoCollectorEntity> MFO_COLLECTOR_ENTITY = Registry.register(
+        Registries.ENTITY_TYPE, Identifier.of(MOD_ID, "mfo_collector"),
+        EntityType.Builder.create(MfoCollectorEntity::new, SpawnGroup.MONSTER)
+            .dimensions(0.6F, 1.95F).build("creditmod:mfo_collector"));
+    public static final EntityType<BankCollectorEntity> BANK_COLLECTOR_ENTITY = Registry.register(
+        Registries.ENTITY_TYPE, Identifier.of(MOD_ID, "bank_collector"),
+        EntityType.Builder.create(BankCollectorEntity::new, SpawnGroup.MONSTER)
+            .dimensions(0.6F, 1.95F).build("creditmod:bank_collector"));
     private static final Set<String> ORGANIZATIONS = Set.of(
         "mfo_plains", "mfo_forest", "mfo_desert", "mfo_taiga", "mfo_savanna",
         "mfo_jungle", "mfo_swamp", "mfo_snowy_mountains",
@@ -67,7 +74,8 @@ public final class CreditMod implements ModInitializer {
     @Override
     public void onInitialize() {
         CreditNetworking.registerServer();
-        FabricDefaultAttributeRegistry.register(COLLECTOR_ENTITY, ZombieEntity.createZombieAttributes());
+        FabricDefaultAttributeRegistry.register(MFO_COLLECTOR_ENTITY, ZombieEntity.createZombieAttributes());
+        FabricDefaultAttributeRegistry.register(BANK_COLLECTOR_ENTITY, ZombieEntity.createZombieAttributes());
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             CreditStorage.load(server);
             WorkManager.load(server);
