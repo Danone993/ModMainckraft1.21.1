@@ -5,6 +5,8 @@ import net.minecraft.block.BlockState;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.mob.ZombieEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.server.MinecraftServer;
@@ -272,35 +274,60 @@ public final class CollectorManager {
         ItemStack chest;
         ItemStack legs;
         ItemStack boots;
+        ItemStack sword;
         switch (stage) {
             case 1 -> {
                 helmet = new ItemStack(Items.LEATHER_HELMET); chest = new ItemStack(Items.LEATHER_CHESTPLATE);
                 legs = new ItemStack(Items.LEATHER_LEGGINGS); boots = new ItemStack(Items.LEATHER_BOOTS);
+                sword = new ItemStack(Items.WOODEN_SWORD);
             }
             case 2 -> {
                 helmet = new ItemStack(Items.CHAINMAIL_HELMET); chest = new ItemStack(Items.CHAINMAIL_CHESTPLATE);
                 legs = new ItemStack(Items.CHAINMAIL_LEGGINGS); boots = new ItemStack(Items.CHAINMAIL_BOOTS);
+                sword = new ItemStack(Items.STONE_SWORD);
             }
             case 3 -> {
                 helmet = new ItemStack(Items.IRON_HELMET); chest = new ItemStack(Items.IRON_CHESTPLATE);
                 legs = new ItemStack(Items.IRON_LEGGINGS); boots = new ItemStack(Items.IRON_BOOTS);
+                sword = new ItemStack(Items.IRON_SWORD);
             }
             case 4 -> {
                 helmet = new ItemStack(Items.DIAMOND_HELMET); chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
                 legs = new ItemStack(Items.DIAMOND_LEGGINGS); boots = new ItemStack(Items.DIAMOND_BOOTS);
+                sword = new ItemStack(Items.DIAMOND_SWORD);
             }
             default -> {
                 helmet = new ItemStack(Items.NETHERITE_HELMET); chest = new ItemStack(Items.NETHERITE_CHESTPLATE);
                 legs = new ItemStack(Items.NETHERITE_LEGGINGS); boots = new ItemStack(Items.NETHERITE_BOOTS);
+                sword = new ItemStack(Items.NETHERITE_SWORD);
             }
         }
+
         zombie.equipStack(EquipmentSlot.HEAD, helmet);
         zombie.equipStack(EquipmentSlot.CHEST, chest);
         zombie.equipStack(EquipmentSlot.LEGS, legs);
         zombie.equipStack(EquipmentSlot.FEET, boots);
+        zombie.equipStack(EquipmentSlot.MAINHAND, sword);
+
+        // Combat capabilities scale with the collector's debt-enforcement stage.
+        // Long-duration effects are refreshed only when the collector is spawned.
+        if (stage >= 2) {
+            zombie.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED, 20 * 60 * 60,
+                stage >= 5 ? 1 : 0));
+        }
+        if (stage >= 3) {
+            zombie.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH, 20 * 60 * 60,
+                stage >= 5 ? 1 : 0));
+        }
+        if (stage >= 4) {
+            zombie.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 20 * 60 * 60,
+                stage >= 5 ? 1 : 0));
+        }
+
         zombie.setEquipmentDropChance(EquipmentSlot.HEAD, 0.0F);
         zombie.setEquipmentDropChance(EquipmentSlot.CHEST, 0.0F);
         zombie.setEquipmentDropChance(EquipmentSlot.LEGS, 0.0F);
         zombie.setEquipmentDropChance(EquipmentSlot.FEET, 0.0F);
+        zombie.setEquipmentDropChance(EquipmentSlot.MAINHAND, 0.0F);
     }
 }
