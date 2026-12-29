@@ -8,7 +8,7 @@ import net.minecraft.world.World;
  * Dedicated collector entity. It keeps zombie navigation and combat compatibility,
  * but cannot convert into a drowned and inherit drowned water-seeking behavior.
  */
-public final class CollectorEntity extends ZombieEntity {
+public class CollectorEntity extends ZombieEntity {
     public CollectorEntity(EntityType<? extends ZombieEntity> type, World world) {
         super(type, world);
     }
