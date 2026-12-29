@@ -20,7 +20,10 @@ public final class ItemCatalogScreen extends Screen {
     private List<Item> filtered = List.of();
     private int scrollRow = 0;
     private static final int COLUMNS = 9;
-    private static final int CELL = 22;
+    // Larger native presentation gives high-resolution resource-pack item textures
+    // more room and avoids shrinking every icon into a 16px vanilla slot.
+    private static final int CELL = 30;
+    private static final float ITEM_SCALE = 1.5f;
     private static final Set<String> CREATIVE_ONLY = Set.of(
         "minecraft:bedrock", "minecraft:barrier", "minecraft:command_block",
         "minecraft:chain_command_block", "minecraft:repeating_command_block",
@@ -82,9 +85,13 @@ public final class ItemCatalogScreen extends Screen {
             int local = index - start;
             int x = left + (local % COLUMNS) * CELL;
             int y = top + (local / COLUMNS) * CELL;
-            context.fill(x, y, x + 20, y + 20, (mouseX >= x && mouseX < x + 20 && mouseY >= y && mouseY < y + 20)
+            context.fill(x, y, x + 28, y + 28, (mouseX >= x && mouseX < x + 28 && mouseY >= y && mouseY < y + 28)
                 ? 0xFF777777 : 0xFF333333);
-            context.drawItem(new ItemStack(filtered.get(index)), x + 2, y + 2);
+            context.getMatrices().push();
+            context.getMatrices().translate(x + 2, y + 2, 0);
+            context.getMatrices().scale(ITEM_SCALE, ITEM_SCALE, 1.0f);
+            context.drawItem(new ItemStack(filtered.get(index)), 0, 0);
+            context.getMatrices().pop();
         }
         context.drawCenteredTextWithShadow(textRenderer,
             Text.literal("Найдено: " + filtered.size() + " • Наведи для названия • Колесо — прокрутка"),
@@ -103,7 +110,7 @@ public final class ItemCatalogScreen extends Screen {
         for (int local = 0; local < visible; local++) {
             int x = left + (local % COLUMNS) * CELL;
             int y = top + (local / COLUMNS) * CELL;
-            if (mouseX >= x && mouseX < x + 20 && mouseY >= y && mouseY < y + 20) return start + local;
+            if (mouseX >= x && mouseX < x + 28 && mouseY >= y && mouseY < y + 28) return start + local;
         }
         return -1;
     }
@@ -120,7 +127,7 @@ public final class ItemCatalogScreen extends Screen {
         for (int local = 0; local < Math.min(visible, filtered.size() - start); local++) {
             int x = left + (local % COLUMNS) * CELL;
             int y = top + (local / COLUMNS) * CELL;
-            if (mouseX >= x && mouseX < x + 20 && mouseY >= y && mouseY < y + 20) {
+            if (mouseX >= x && mouseX < x + 28 && mouseY >= y && mouseY < y + 28) {
                 onSelect.accept(new ItemStack(filtered.get(start + local)));
                 return true;
             }
