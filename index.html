@@ -42,7 +42,7 @@
       <div class="steps">
         <div class="step"><p>Установи <strong>Fabric Loader</strong> для Minecraft 1.21.1 и запусти игру хотя бы один раз.</p></div>
         <div class="step"><p>Установи <strong>Fabric API</strong> версии, совместимой с Minecraft 1.21.1.</p></div>
-        <div class="step"><p>Скачай файл мода кнопкой выше и помести <code id="install-filename">creditmod-1.0.1.jar</code> в папку <code>.minecraft/mods</code>.</p></div>
+        <div class="step"><p>Скачай файл мода кнопкой выше и помести <code id="install-filename">creditmod-1.0.2.jar</code> в папку <code>.minecraft/mods</code>.</p></div>
         <div class="step"><p>Запусти Minecraft через профиль Fabric. Для работы мода требуется <strong>Java 21</strong>.</p></div>
       </div>
     </section>
@@ -53,15 +53,20 @@
       <div class="version-picker">
         <div><label for="version-select">Версия Credit Mod</label>
           <select id="version-select">
-            <option value="1.0.1" selected>1.0.1 — последний доступный выпуск</option>
-            <option value="1.0.0">1.0.0 — предыдущий выпуск</option>
+            <option value="1.0.2" selected>1.0.2 — последний доступный выпуск</option>
+            <option value="1.0.1">1.0.1 — предыдущий выпуск</option>
+            <option value="1.0.0">1.0.0 — первый публичный выпуск</option>
           </select>
         </div>
-        <a class="btn primary" id="version-download" href="https://github.com/Danone993/ModMainckraft1.21.1/releases/download/build-141/creditmod-1.0.1.jar">Скачать .jar</a>
-        <p class="version-info" id="version-info">1.0.1 · исправление выбора инструмента для свечей. Minecraft Java 1.21.1 · Fabric.</p>
+        <a class="btn primary" id="version-download" href="https://github.com/Danone993/ModMainckraft1.21.1/releases/download/build-147/creditmod-1.0.2.jar">Скачать .jar</a>
+        <p class="version-info" id="version-info">1.0.2 · восстановление стандартного выпадения блоков в мирах, где сохранено отключённое правило doTileDrops. Minecraft Java 1.21.1 · Fabric.</p>
       </div>
       <article class="card version" style="margin-top:14px">
-        <div><strong>1.0.1</strong><small>Последний опубликованный выпуск</small><p>Исправлен выбор профессионального инструмента для обычных и цветных свечей, а также свечей на торте.</p></div>
+        <div><strong>1.0.2</strong><small>Последний опубликованный выпуск</small><p>Восстановление стандартного выпадения блоков при запуске мира, если в сохранении осталось отключённое правило doTileDrops.</p></div>
+        <a class="btn" href="https://github.com/Danone993/ModMainckraft1.21.1/releases/download/build-147/creditmod-1.0.2.jar">Скачать</a>
+      </article>
+      <article class="card version" style="margin-top:10px">
+        <div><strong>1.0.1</strong><small>Предыдущий выпуск</small><p>Исправлен выбор профессионального инструмента для обычных и цветных свечей, а также свечей на торте.</p></div>
         <a class="btn" href="https://github.com/Danone993/ModMainckraft1.21.1/releases/download/build-141/creditmod-1.0.1.jar">Скачать</a>
       </article>
       <article class="card version" style="margin-top:10px">
@@ -93,6 +98,7 @@
   <footer class="footer"><div class="wrap">Credit Mod · Автор: <a href="https://github.com/Danone993">Danone993</a> · <a href="https://github.com/Danone993/ModMainckraft1.21.1">Исходный код и сообщения об ошибках</a></div></footer>
 <script>
     const versionFiles = {
+      "1.0.2": {url:"https://github.com/Danone993/ModMainckraft1.21.1/releases/download/build-147/creditmod-1.0.2.jar",file:"creditmod-1.0.2.jar",info:"1.0.2 · восстановление стандартного выпадения блоков через doTileDrops при запуске мира. Minecraft Java 1.21.1 · Fabric."},
       "1.0.1": {url:"https://github.com/Danone993/ModMainckraft1.21.1/releases/download/build-141/creditmod-1.0.1.jar",file:"creditmod-1.0.1.jar",info:"1.0.1 · исправление выбора инструмента для свечей. Minecraft Java 1.21.1 · Fabric."},
       "1.0.0": {url:"https://github.com/Danone993/ModMainckraft1.21.1/releases/download/build-138/creditmod-1.0.0.jar",file:"creditmod-1.0.0.jar",info:"1.0.0 · первый публичный выпуск новой нумерации. Minecraft Java 1.21.1 · Fabric."}
     };
