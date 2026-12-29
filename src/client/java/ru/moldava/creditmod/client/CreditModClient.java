@@ -17,7 +17,8 @@ public final class CreditModClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        EntityRendererRegistry.register(CreditMod.COLLECTOR_ENTITY, CollectorEntityRenderer::new);
+        EntityRendererRegistry.register(CreditMod.MFO_COLLECTOR_ENTITY, CollectorEntityRenderer::new);
+        EntityRendererRegistry.register(CreditMod.BANK_COLLECTOR_ENTITY, CollectorEntityRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(CreditNetworking.CreditStatusPayload.ID, (payload, context) -> {
             MinecraftClient client = MinecraftClient.getInstance();
             client.execute(() -> {
